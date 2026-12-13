@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="cs">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Odstraňovač pozadí | Prohlížečová verze + OpenRouter</title>
+  <title>Background Remover | Browser App + OpenRouter</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -12,19 +12,25 @@
       <div class="brand">
         <div class="brand-icon" aria-hidden="true">✂️</div>
         <div>
-          <h1>Odstraňovač pozadí</h1>
-          <p class="subtitle">100% v prohlížeči (bez serveru) • Batch zpracování • Plné rozlišení</p>
+          <h1 data-i18n="appTitle">Background Remover</h1>
+          <p class="subtitle" data-i18n="appSubtitle">100% in browser (serverless) • Batch processing • Full resolution</p>
         </div>
       </div>
-      <div class="status-pill" id="apiStatusPill">Připraveno (čistě v prohlížeči)</div>
+      <div class="topbar-right">
+        <div class="lang-switcher" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn active" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="cs">CZ</button>
+        </div>
+        <div class="status-pill" id="apiStatusPill">Ready (runs in browser)</div>
+      </div>
     </header>
 
     <main class="workspace">
       <!-- Left Control Panel -->
       <aside class="panel controls-panel">
         <section class="card">
-          <h2>1. Režim zpracování</h2>
-          <div class="mode-switcher" role="tablist" aria-label="Režim zpracování">
+          <h2 data-i18n="step1Title">1. Processing Mode</h2>
+          <div class="mode-switcher" role="tablist" aria-label="Processing mode">
             <button
               type="button"
               class="mode-btn active"
@@ -33,8 +39,8 @@
               role="tab"
               aria-selected="true"
             >
-              <span class="mode-title">Režim A: Lokální / Zdarma</span>
-              <span class="mode-desc">ISNet WASM/WebGPU v prohlížeči</span>
+              <span class="mode-title" data-i18n="modeLocalTitle">Mode A: Local / Free</span>
+              <span class="mode-desc" data-i18n="modeLocalDesc">ISNet WASM/WebGPU in browser</span>
             </button>
             <button
               type="button"
@@ -44,30 +50,30 @@
               role="tab"
               aria-selected="false"
             >
-              <span class="mode-title">Režim B: OpenRouter API</span>
-              <span class="mode-desc">AI úprava &amp; vlastní prompt</span>
+              <span class="mode-title" data-i18n="modeOpenRouterTitle">Mode B: OpenRouter API</span>
+              <span class="mode-desc" data-i18n="modeOpenRouterDesc">AI edit &amp; custom prompt</span>
             </button>
           </div>
 
           <!-- Mode A Settings -->
           <div id="localSettings" class="mode-settings">
-            <label class="field-label" for="localModelSelect">Model (běží lokálně ve vašem prohlížeči)</label>
+            <label class="field-label" for="localModelSelect" data-i18n="localModelLabel">Model (runs locally in your browser)</label>
             <select id="localModelSelect" class="input-control">
-              <option value="isnet_quint8">isnet_quint8 (Nejrychlejší • ~40 MB)</option>
-              <option value="isnet_fp16">isnet_fp16 (Vyvážený • poloviční přesnost)</option>
-              <option value="isnet">isnet (Plná přesnost • největší)</option>
+              <option value="isnet_quint8" data-i18n="modelQuint8">isnet_quint8 (Fastest • ~40 MB)</option>
+              <option value="isnet_fp16" data-i18n="modelFp16">isnet_fp16 (Balanced • half precision)</option>
+              <option value="isnet" data-i18n="modelFull">isnet (Full precision • largest)</option>
             </select>
-            <p class="hint">
-              Obrázky nikam neodesíláte – AI model běží přímo ve vašem prohlížeči (při prvním spuštění se stáhne do mezipaměti).
+            <p class="hint" data-i18n="localHint">
+              Your images never leave your device – the AI model runs directly in your browser (cached after first download).
             </p>
           </div>
 
           <!-- Mode B Settings -->
           <div id="openrouterSettings" class="mode-settings hidden">
             <div class="key-banner missing" id="openrouterKeyBanner">
-              ⚠ Zadejte svůj OpenRouter API klíč níže (uloží se jen lokálně v prohlížeči).
+              ⚠ Enter your OpenRouter API key below (stored only locally in your browser).
             </div>
-            <label class="field-label" for="openrouterApiKeyInput">OpenRouter API klíč</label>
+            <label class="field-label" for="openrouterApiKeyInput" data-i18n="apiKeyLabel">OpenRouter API Key</label>
             <div class="api-key-row">
               <input
                 type="password"
@@ -76,47 +82,49 @@
                 placeholder="sk-or-v1-..."
                 autocomplete="off"
               />
-              <button type="button" id="toggleKeyVisibilityBtn" class="btn btn-ghost btn-sm" title="Zobrazit / skrýt klíč">
+              <button type="button" id="toggleKeyVisibilityBtn" class="btn btn-ghost btn-sm" title="Show / hide key" data-i18n-title="toggleKeyTitle">
                 👁
               </button>
             </div>
 
-            <label class="field-label" for="openrouterModelSelect">Model na OpenRouter</label>
+            <label class="field-label" for="openrouterModelSelect" data-i18n="openrouterModelLabel">OpenRouter Model</label>
             <select id="openrouterModelSelect" class="input-control">
               <option value="google/gemini-nano-banana-3">google/gemini-nano-banana-3</option>
               <option value="bytedance-seed/seedream-5.5">bytedance-seed/seedream-5.5</option>
               <option value="google/gemini-3.1-flash-image">google/gemini-3.1-flash-image</option>
               <option value="bytedance-seed/seedream-4.5">bytedance-seed/seedream-4.5</option>
-              <option value="custom">Vlastní název modelu...</option>
+              <option value="custom" data-i18n="customModelOption">Custom model name...</option>
             </select>
             <input
               type="text"
               id="customModelInput"
               class="input-control hidden"
-              placeholder="např. google/gemini-nano-banana-3"
+              placeholder="e.g. google/gemini-nano-banana-3"
+              data-i18n-placeholder="customModelPlaceholder"
             />
 
-            <label class="field-label" for="promptInput">Volitelný textový prompt</label>
+            <label class="field-label" for="promptInput" data-i18n="promptLabel">Optional text prompt</label>
             <textarea
               id="promptInput"
               class="input-control textarea-control"
               rows="3"
-              placeholder="Např.: Odstraň pozadí a ponech pouze hlavní objekt na čistě bílém studiovém pozadí."
+              placeholder="e.g. Remove the background and keep only the main subject on a clean white studio background."
+              data-i18n-placeholder="promptPlaceholder"
             ></textarea>
             <div class="prompt-chips">
-              <button type="button" class="chip" data-transparent="true" data-prompt="Remove the background completely and isolate the main subject on a clean pure white background.">Pouze odstranit pozadí</button>
-              <button type="button" class="chip" data-transparent="false" data-prompt="Replace the background with a soft-focus modern minimalist studio interior, keeping the subject unchanged.">Studiový interiér</button>
-              <button type="button" class="chip" data-transparent="false" data-prompt="Replace the background with a sunny natural outdoor park bokeh, keeping the subject intact.">Příroda bokeh</button>
+              <button type="button" class="chip" data-transparent="true" data-prompt="Remove the background completely and isolate the main subject on a clean pure white background." data-i18n="chipRemoveOnly">Remove background only</button>
+              <button type="button" class="chip" data-transparent="false" data-prompt="Replace the background with a soft-focus modern minimalist studio interior, keeping the subject unchanged." data-i18n="chipStudio">Studio interior</button>
+              <button type="button" class="chip" data-transparent="false" data-prompt="Replace the background with a sunny natural outdoor park bokeh, keeping the subject intact." data-i18n="chipNature">Nature bokeh</button>
             </div>
             <label class="checkbox-row" for="autoTransparentCheck">
               <input type="checkbox" id="autoTransparentCheck" checked />
-              <span>Zprůhlednit pozadí výsledku (alfa kanál)</span>
+              <span data-i18n="autoTransparentLabel">Make output background transparent (alpha channel)</span>
             </label>
           </div>
         </section>
 
         <section class="card">
-          <h2>2. Nahrání obrázků (Batch)</h2>
+          <h2 data-i18n="step2Title">2. Upload Images (Batch)</h2>
           <div id="dropZone" class="drop-zone" tabindex="0">
             <input
               type="file"
@@ -126,29 +134,29 @@
               hidden
             />
             <div class="drop-icon">📁</div>
-            <p class="drop-title">Přetáhněte obrázky sem</p>
-            <p class="drop-sub">nebo klikněte pro výběr (PNG, JPG, WebP • více souborů najednou)</p>
+            <p class="drop-title" data-i18n="dropTitle">Drag &amp; drop images here</p>
+            <p class="drop-sub" data-i18n="dropSub">or click to browse (PNG, JPG, WebP • multiple files)</p>
           </div>
 
           <div class="actions-row">
-            <button type="button" id="processAllBtn" class="btn btn-primary" disabled>
-              Odstranit pozadí
+            <button type="button" id="processAllBtn" class="btn btn-primary" disabled data-i18n="processBtn">
+              Remove Background
             </button>
-            <button type="button" id="clearQueueBtn" class="btn btn-ghost" disabled>
-              Vymazat
+            <button type="button" id="clearQueueBtn" class="btn btn-ghost" disabled data-i18n="clearBtn">
+              Clear
             </button>
           </div>
         </section>
 
         <section class="card queue-card">
           <div class="queue-header">
-            <h2>Fronta (<span id="queueCount">0</span>)</h2>
-            <button type="button" id="downloadZipBtn" class="btn btn-secondary btn-sm" disabled>
-              Stáhnout vše (ZIP)
+            <h2><span data-i18n="queueTitle">Queue</span> (<span id="queueCount">0</span>)</h2>
+            <button type="button" id="downloadZipBtn" class="btn btn-secondary btn-sm" disabled data-i18n="downloadZipBtn">
+              Download All (ZIP)
             </button>
           </div>
           <ul id="queueList" class="queue-list">
-            <li class="queue-empty">Zatím nejsou nahrané žádné obrázky.</li>
+            <li class="queue-empty" data-i18n="queueEmpty">No images uploaded yet.</li>
           </ul>
         </section>
       </aside>
@@ -157,27 +165,27 @@
       <section class="panel preview-panel">
         <div class="preview-toolbar">
           <div class="bg-controls">
-            <span class="toolbar-label">Podložit výřez:</span>
-            <button type="button" class="bg-btn active" data-bg="transparent" id="bgTransparentBtn" title="Průhledné (šachovnice)">
-              <span class="swatch swatch-checker"></span> Průhledné
+            <span class="toolbar-label" data-i18n="bgFillLabel">Background fill:</span>
+            <button type="button" class="bg-btn active" data-bg="transparent" id="bgTransparentBtn" title="Transparent (checkerboard)" data-i18n-title="bgTransparentTitle">
+              <span class="swatch swatch-checker"></span> <span data-i18n="bgTransparent">Transparent</span>
             </button>
-            <button type="button" class="bg-btn" data-bg="#ffffff" id="bgWhiteBtn" title="Podložit bílou barvou">
-              <span class="swatch swatch-white"></span> Bílá
+            <button type="button" class="bg-btn" data-bg="#ffffff" id="bgWhiteBtn" title="Fill with white" data-i18n-title="bgWhiteTitle">
+              <span class="swatch swatch-white"></span> <span data-i18n="bgWhite">White</span>
             </button>
-            <button type="button" class="bg-btn" data-bg="#000000" id="bgBlackBtn" title="Podložit černou barvou">
-              <span class="swatch swatch-black"></span> Černá
+            <button type="button" class="bg-btn" data-bg="#000000" id="bgBlackBtn" title="Fill with black" data-i18n-title="bgBlackTitle">
+              <span class="swatch swatch-black"></span> <span data-i18n="bgBlack">Black</span>
             </button>
-            <label class="bg-btn custom-color-label" title="Vybrat vlastní barvu">
+            <label class="bg-btn custom-color-label" title="Pick custom color" data-i18n-title="bgCustomTitle">
               <input type="color" id="customColorPicker" value="#3b82f6" />
-              <span>Vlastní</span>
+              <span data-i18n="bgCustom">Custom</span>
               <code id="customColorHex">#3b82f6</code>
             </label>
           </div>
 
           <div class="download-controls">
             <span id="activeMeta" class="meta-badge"></span>
-            <button type="button" id="downloadSingleBtn" class="btn btn-primary btn-sm" disabled>
-              Stáhnout PNG
+            <button type="button" id="downloadSingleBtn" class="btn btn-primary btn-sm" disabled data-i18n="downloadPngBtn">
+              Download PNG
             </button>
           </div>
         </div>
@@ -185,38 +193,38 @@
         <div class="viewer-stage checkerboard" id="viewerStage">
           <div class="empty-state" id="emptyState">
             <div class="empty-icon">🖼️</div>
-            <h3>Náhled Před / Po</h3>
-            <p>Nahrajte jeden nebo více obrázků a spusťte odstranění pozadí.</p>
+            <h3 data-i18n="emptyTitle">Before / After Preview</h3>
+            <p data-i18n="emptyDesc">Upload one or more images and click Remove Background.</p>
           </div>
 
           <div class="compare-container hidden" id="compareContainer">
             <!-- After (Result) layer -->
             <div class="compare-layer after-layer" id="afterLayer">
-              <img id="afterImage" alt="Výsledek bez pozadí" draggable="false" />
+              <img id="afterImage" alt="Background removed result" draggable="false" />
             </div>
 
             <!-- Before (Original) layer clipped from the right -->
             <div class="compare-layer before-layer" id="beforeLayer">
-              <img id="beforeImage" alt="Původní obrázek" draggable="false" />
+              <img id="beforeImage" alt="Original image" draggable="false" />
             </div>
 
-            <span class="compare-tag tag-before">Před</span>
-            <span class="compare-tag tag-after">Po</span>
+            <span class="compare-tag tag-before" data-i18n="tagBefore">Before</span>
+            <span class="compare-tag tag-after" data-i18n="tagAfter">After</span>
 
             <div class="compare-divider" id="compareDivider">
-              <div class="compare-handle" aria-label="Posuvník porovnání">↔</div>
+              <div class="compare-handle" aria-label="Comparison slider">↔</div>
             </div>
           </div>
 
           <div class="processing-overlay hidden" id="processingOverlay">
             <div class="spinner"></div>
-            <p id="processingText">Zpracovávám obrázek...</p>
+            <p id="processingText">Processing image...</p>
           </div>
         </div>
       </section>
     </main>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

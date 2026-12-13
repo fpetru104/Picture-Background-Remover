@@ -1,17 +1,205 @@
-import { removeBackground } from "https://esm.sh/@imgly/background-removal";
-import JSZip from "https://esm.sh/jszip@3.10.1";
+let _removeBackgroundFn = null;
+let _JSZipClass = null;
+
+async function getRemoveBackgroundFn() {
+  if (_removeBackgroundFn) return _removeBackgroundFn;
+  const urls = [
+    "https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm",
+    "https://esm.sh/@imgly/background-removal@1.5.5",
+  ];
+  let lastErr = null;
+  for (const url of urls) {
+    try {
+      const mod = await import(url);
+      if (mod && typeof mod.removeBackground === "function") {
+        _removeBackgroundFn = mod.removeBackground;
+        return _removeBackgroundFn;
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw new Error(
+    `Nepodařilo se načíst lokální AI knihovnu z CDN (${lastErr?.message || "network error"}).`
+  );
+}
+
+async function getJSZip() {
+  if (_JSZipClass) return _JSZipClass;
+  const urls = [
+    "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm",
+    "https://esm.sh/jszip@3.10.1",
+  ];
+  for (const url of urls) {
+    try {
+      const mod = await import(url);
+      _JSZipClass = mod.default || mod;
+      if (_JSZipClass) return _JSZipClass;
+    } catch {}
+  }
+  throw new Error("Failed to load JSZip from CDN.");
+}
 
 const DEFAULT_OPENROUTER_PROMPT =
   "Remove the background completely from this image, keeping the main subject intact with crisp edges on a clean pure solid white background.";
 
+const I18N = {
+  en: {
+    pageTitle: "Background Remover | Browser App + OpenRouter",
+    appTitle: "Background Remover",
+    appSubtitle: "100% in browser (serverless) • Batch processing • Full resolution",
+    statusReady: "Ready (runs in browser)",
+    statusReadyOpenRouter: "Browser + OpenRouter API ready",
+    step1Title: "1. Processing Mode",
+    modeLocalTitle: "Mode A: Local / Free",
+    modeLocalDesc: "ISNet WASM/WebGPU in browser",
+    modeOpenRouterTitle: "Mode B: OpenRouter API",
+    modeOpenRouterDesc: "AI edit & custom prompt",
+    localModelLabel: "Model (runs locally in your browser)",
+    modelQuint8: "isnet_quint8 (Fastest • ~40 MB)",
+    modelFp16: "isnet_fp16 (Balanced • half precision)",
+    modelFull: "isnet (Full precision • largest)",
+    localHint:
+      "Your images never leave your device – the AI model runs directly in your browser (cached after first download).",
+    keyBannerOk: "✓ OpenRouter API key is ready (stored locally in your browser)",
+    keyBannerMissing:
+      "⚠ Enter your OpenRouter API key below (stored only locally in your browser).",
+    apiKeyLabel: "OpenRouter API Key",
+    toggleKeyTitle: "Show / hide key",
+    openrouterModelLabel: "OpenRouter Model",
+    customModelOption: "Custom model name...",
+    customModelPlaceholder: "e.g. google/gemini-nano-banana-3",
+    promptLabel: "Optional text prompt",
+    promptPlaceholder:
+      "e.g. Remove the background and keep only the main subject on a clean white studio background.",
+    chipRemoveOnly: "Remove background only",
+    chipStudio: "Studio interior",
+    chipNature: "Nature bokeh",
+    autoTransparentLabel: "Make output background transparent (alpha channel)",
+    step2Title: "2. Upload Images (Batch)",
+    dropTitle: "Drag & drop images here",
+    dropSub: "or click to browse (PNG, JPG, WebP • multiple files)",
+    processBtn: "Remove Background",
+    clearBtn: "Clear",
+    queueTitle: "Queue",
+    downloadZipBtn: "Download All (ZIP)",
+    queueEmpty: "No images uploaded yet.",
+    bgFillLabel: "Background fill:",
+    bgTransparent: "Transparent",
+    bgTransparentTitle: "Transparent (checkerboard)",
+    bgWhite: "White",
+    bgWhiteTitle: "Fill with white",
+    bgBlack: "Black",
+    bgBlackTitle: "Fill with black",
+    bgCustom: "Custom",
+    bgCustomTitle: "Pick custom color",
+    downloadPngBtn: "Download PNG",
+    emptyTitle: "Before / After Preview",
+    emptyDesc: "Upload one or more images and click Remove Background.",
+    tagBefore: "Before",
+    tagAfter: "After",
+    statusPending: "Waiting",
+    statusProcessing: "Processing...",
+    statusDone: "Done • {w}×{h} ({s} s)",
+    statusError: "Error: {err}",
+    metaOriginal: "Original preview",
+    processingItem: "Processing ({idx}/{total}): {name}",
+    loadingModel: "Loading model ({pct}%)",
+    makingTransparent: "Making background transparent...",
+    errMissingKey: "Please enter your OpenRouter API key in Mode B settings.",
+    errNoImageReturned: "OpenRouter API did not return an image.",
+    errOpenRouter: "OpenRouter API error ({status}): {detail}",
+    outSuffix: "-no-bg.png",
+    zipFilename: "results-no-bg.zip",
+  },
+  cs: {
+    pageTitle: "Odstraňovač pozadí | Prohlížečová verze + OpenRouter",
+    appTitle: "Odstraňovač pozadí",
+    appSubtitle: "100% v prohlížeči (bez serveru) • Batch zpracování • Plné rozlišení",
+    statusReady: "Připraveno (čistě v prohlížeči)",
+    statusReadyOpenRouter: "Prohlížeč + OpenRouter API připraveno",
+    step1Title: "1. Režim zpracování",
+    modeLocalTitle: "Režim A: Lokální / Zdarma",
+    modeLocalDesc: "ISNet WASM/WebGPU v prohlížeči",
+    modeOpenRouterTitle: "Režim B: OpenRouter API",
+    modeOpenRouterDesc: "AI úprava & vlastní prompt",
+    localModelLabel: "Model (běží lokálně ve vašem prohlížeči)",
+    modelQuint8: "isnet_quint8 (Nejrychlejší • ~40 MB)",
+    modelFp16: "isnet_fp16 (Vyvážený • poloviční přesnost)",
+    modelFull: "isnet (Plná přesnost • největší)",
+    localHint:
+      "Obrázky nikam neodesíláte – AI model běží přímo ve vašem prohlížeči (při prvním spuštění se stáhne do mezipaměti).",
+    keyBannerOk: "✓ OpenRouter API klíč je připraven (uložen lokálně v prohlížeči)",
+    keyBannerMissing:
+      "⚠ Zadejte svůj OpenRouter API klíč níže (uloží se jen lokálně v prohlížeči).",
+    apiKeyLabel: "OpenRouter API klíč",
+    toggleKeyTitle: "Zobrazit / skrýt klíč",
+    openrouterModelLabel: "Model na OpenRouter",
+    customModelOption: "Vlastní název modelu...",
+    customModelPlaceholder: "např. google/gemini-nano-banana-3",
+    promptLabel: "Volitelný textový prompt",
+    promptPlaceholder:
+      "Např.: Odstraň pozadí a ponech pouze hlavní objekt na čistě bílém studiovém pozadí.",
+    chipRemoveOnly: "Pouze odstranit pozadí",
+    chipStudio: "Studiový interiér",
+    chipNature: "Příroda bokeh",
+    autoTransparentLabel: "Zprůhlednit pozadí výsledku (alfa kanál)",
+    step2Title: "2. Nahrání obrázků (Batch)",
+    dropTitle: "Přetáhněte obrázky sem",
+    dropSub: "nebo klikněte pro výběr (PNG, JPG, WebP • více souborů najednou)",
+    processBtn: "Odstranit pozadí",
+    clearBtn: "Vymazat",
+    queueTitle: "Fronta",
+    downloadZipBtn: "Stáhnout vše (ZIP)",
+    queueEmpty: "Zatím nejsou nahrané žádné obrázky.",
+    bgFillLabel: "Podložit výřez:",
+    bgTransparent: "Průhledné",
+    bgTransparentTitle: "Průhledné (šachovnice)",
+    bgWhite: "Bílá",
+    bgWhiteTitle: "Podložit bílou barvou",
+    bgBlack: "Černá",
+    bgBlackTitle: "Podložit černou barvou",
+    bgCustom: "Vlastní",
+    bgCustomTitle: "Vybrat vlastní barvu",
+    downloadPngBtn: "Stáhnout PNG",
+    emptyTitle: "Náhled Před / Po",
+    emptyDesc: "Nahrajte jeden nebo více obrázků a spusťte odstranění pozadí.",
+    tagBefore: "Před",
+    tagAfter: "Po",
+    statusPending: "Čeká na zpracování",
+    statusProcessing: "Zpracovává se...",
+    statusDone: "Hotovo • {w}×{h} ({s} s)",
+    statusError: "Chyba: {err}",
+    metaOriginal: "Náhled originálu",
+    processingItem: "Zpracovávám ({idx}/{total}): {name}",
+    loadingModel: "Načítání modelu ({pct} %)",
+    makingTransparent: "Zprůhledňuji pozadí...",
+    errMissingKey: "Zadejte OpenRouter API klíč v nastavení Režimu B.",
+    errNoImageReturned: "OpenRouter API nevrátilo žádný obrázek.",
+    errOpenRouter: "OpenRouter API chyba ({status}): {detail}",
+    outSuffix: "-bez-pozadi.png",
+    zipFilename: "vysledky-bez-pozadi.zip",
+  },
+};
+
 const state = {
+  lang: localStorage.getItem("app_lang") === "cs" ? "cs" : "en",
   mode: "local",
-  bgColor: null, // null = transparent checkerboard, or "#rrggbb"
+  bgColor: null,
   sliderPct: 50,
-  items: [], // { id, file, name, originalUrl, resultUrl, resultBlob, width, height, durationMs, outputFilename, status, error }
+  items: [],
   activeIndex: -1,
   isProcessing: false,
 };
+
+function t(key, vars = {}) {
+  const dict = I18N[state.lang] || I18N.en;
+  let str = dict[key] || I18N.en[key] || key;
+  for (const [k, v] of Object.entries(vars)) {
+    str = str.replace(`{${k}}`, String(v));
+  }
+  return str;
+}
 
 // DOM elements
 const apiStatusPill = document.getElementById("apiStatusPill");
@@ -54,18 +242,46 @@ const bgBlackBtn = document.getElementById("bgBlackBtn");
 const customColorPicker = document.getElementById("customColorPicker");
 const customColorHex = document.getElementById("customColorHex");
 
+function applyLanguage() {
+  document.documentElement.lang = state.lang;
+  document.title = t("pageTitle");
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+  document.querySelectorAll(".lang-btn[data-lang]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === state.lang);
+  });
+
+  updateKeyBanner();
+  renderQueue();
+  renderPreview();
+}
+
+document.querySelectorAll(".lang-btn[data-lang]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.lang = btn.dataset.lang === "cs" ? "cs" : "en";
+    localStorage.setItem("app_lang", state.lang);
+    applyLanguage();
+  });
+});
+
 function updateKeyBanner() {
   const uiKey = openrouterApiKeyInput.value.trim();
   if (uiKey) {
-    openrouterKeyBanner.textContent =
-      "✓ OpenRouter API klíč je připraven (uložen lokálně v prohlížeči)";
+    openrouterKeyBanner.textContent = t("keyBannerOk");
     openrouterKeyBanner.className = "key-banner ok";
-    apiStatusPill.textContent = "Prohlížeč + OpenRouter API připraveno";
+    apiStatusPill.textContent = t("statusReadyOpenRouter");
   } else {
-    openrouterKeyBanner.textContent =
-      "⚠ Zadejte svůj OpenRouter API klíč níže (uloží se jen lokálně v prohlížeči).";
+    openrouterKeyBanner.textContent = t("keyBannerMissing");
     openrouterKeyBanner.className = "key-banner missing";
-    apiStatusPill.textContent = "Připraveno (čistě v prohlížeči)";
+    apiStatusPill.textContent = t("statusReady");
   }
 }
 
@@ -73,7 +289,6 @@ const savedKey = localStorage.getItem("openrouter_api_key");
 if (savedKey) {
   openrouterApiKeyInput.value = savedKey;
 }
-updateKeyBanner();
 
 openrouterApiKeyInput.addEventListener("input", () => {
   const val = openrouterApiKeyInput.value.trim();
@@ -131,7 +346,7 @@ function getSelectedModel() {
 function getOutputFilename(originalName) {
   const dot = originalName.lastIndexOf(".");
   const stem = dot > 0 ? originalName.slice(0, dot) : originalName;
-  return `${stem}-bez-pozadi.png`;
+  return `${stem}${t("outSuffix")}`;
 }
 
 function addFiles(fileList) {
@@ -164,7 +379,6 @@ function addFiles(fileList) {
   updateButtons();
 }
 
-// Drag & Drop + File picker
 dropZone.addEventListener("click", () => fileInput.click());
 dropZone.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") {
@@ -207,8 +421,7 @@ function updateButtons() {
 function renderQueue() {
   queueCount.textContent = String(state.items.length);
   if (state.items.length === 0) {
-    queueList.innerHTML =
-      '<li class="queue-empty">Zatím nejsou nahrané žádné obrázky.</li>';
+    queueList.innerHTML = `<li class="queue-empty">${t("queueEmpty")}</li>`;
     return;
   }
 
@@ -231,12 +444,16 @@ function renderQueue() {
 
     const status = document.createElement("div");
     status.className = "queue-status " + item.status;
-    if (item.status === "pending") status.textContent = "Čeká na zpracování";
-    else if (item.status === "processing") status.textContent = "Zpracovává se...";
+    if (item.status === "pending") status.textContent = t("statusPending");
+    else if (item.status === "processing") status.textContent = t("statusProcessing");
     else if (item.status === "done") {
-      status.textContent = `Hotovo • ${item.width}×${item.height} (${(item.durationMs / 1000).toFixed(1)} s)`;
+      status.textContent = t("statusDone", {
+        w: item.width,
+        h: item.height,
+        s: (item.durationMs / 1000).toFixed(1),
+      });
     } else if (item.status === "error") {
-      status.textContent = `Chyba: ${item.error}`;
+      status.textContent = t("statusError", { err: item.error });
     }
 
     info.appendChild(name);
@@ -284,11 +501,10 @@ function renderPreview() {
   if (active.status === "done") {
     activeMeta.textContent = `${active.width} × ${active.height} px`;
   } else {
-    activeMeta.textContent = "Náhled originálu";
+    activeMeta.textContent = t("metaOriginal");
   }
 }
 
-// Slider drag handling
 let draggingSlider = false;
 function updateSliderFromEvent(clientX) {
   const rect = compareContainer.getBoundingClientRect();
@@ -319,7 +535,6 @@ window.addEventListener("touchend", () => {
   draggingSlider = false;
 });
 
-// Background color controls
 function selectBgButton(activeBtn, colorOrNull) {
   [bgTransparentBtn, bgWhiteBtn, bgBlackBtn].forEach((b) =>
     b.classList.remove("active")
@@ -383,22 +598,29 @@ function extractDataUriFromChat(data) {
 }
 
 async function processLocalBrowser(file, modelName, statusPrefix) {
-  const blob = await removeBackground(file, {
+  const removeBackground = await getRemoveBackgroundFn();
+  return removeBackground(file, {
     model: modelName,
     output: { format: "image/png" },
     progress: (key, current, total) => {
       if (total > 0) {
         const pct = Math.min(100, Math.round((current / total) * 100));
-        processingText.textContent = `${statusPrefix} • Načítání modelu (${pct} %)`;
+        processingText.textContent = `${statusPrefix} • ${t("loadingModel", { pct })}`;
       }
     },
   });
-  return blob;
 }
 
-async function processOpenRouterBrowser(file, modelName, prompt, apiKey, autoTransparent, statusPrefix) {
+async function processOpenRouterBrowser(
+  file,
+  modelName,
+  prompt,
+  apiKey,
+  autoTransparent,
+  statusPrefix
+) {
   if (!apiKey) {
-    throw new Error("Zadejte OpenRouter API klíč v nastavení Režimu B.");
+    throw new Error(t("errMissingKey"));
   }
 
   const dataUri = await fileToDataUrl(file);
@@ -412,7 +634,6 @@ async function processOpenRouterBrowser(file, modelName, prompt, apiKey, autoTra
 
   let outBlob = null;
 
-  // 1. Try OpenRouter dedicated Images API
   const imagesRes = await fetch("https://openrouter.ai/api/v1/images", {
     method: "POST",
     headers,
@@ -435,7 +656,6 @@ async function processOpenRouterBrowser(file, modelName, prompt, apiKey, autoTra
     }
   }
 
-  // 2. Fallback to Chat Completions with image modality
   if (!outBlob) {
     const chatRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
@@ -457,7 +677,9 @@ async function processOpenRouterBrowser(file, modelName, prompt, apiKey, autoTra
 
     if (!chatRes.ok) {
       const errText = await chatRes.text();
-      throw new Error(`OpenRouter API chyba (${chatRes.status}): ${errText.slice(0, 200)}`);
+      throw new Error(
+        t("errOpenRouter", { status: chatRes.status, detail: errText.slice(0, 200) })
+      );
     }
 
     const chatJson = await chatRes.json();
@@ -468,18 +690,17 @@ async function processOpenRouterBrowser(file, modelName, prompt, apiKey, autoTra
   }
 
   if (!outBlob) {
-    throw new Error("OpenRouter API nevrátilo žádný obrázek.");
+    throw new Error(t("errNoImageReturned"));
   }
 
   if (autoTransparent) {
-    processingText.textContent = `${statusPrefix} • Zprůhledňuji pozadí...`;
+    processingText.textContent = `${statusPrefix} • ${t("makingTransparent")}`;
     outBlob = await processLocalBrowser(outBlob, "isnet_quint8", statusPrefix);
   }
 
   return outBlob;
 }
 
-// Process batch
 processAllBtn.addEventListener("click", async () => {
   if (state.isProcessing || state.items.length === 0) return;
   state.isProcessing = true;
@@ -498,7 +719,11 @@ processAllBtn.addEventListener("click", async () => {
     item.status = "processing";
     item.error = null;
     state.activeIndex = i;
-    const prefix = `Zpracovávám (${i + 1}/${state.items.length}): ${item.name}`;
+    const prefix = t("processingItem", {
+      idx: i + 1,
+      total: state.items.length,
+      name: item.name,
+    });
     processingText.textContent = prefix;
     processingOverlay.classList.remove("hidden");
     renderQueue();
@@ -575,7 +800,7 @@ downloadSingleBtn.addEventListener("click", async () => {
   const url = URL.createObjectURL(finalBlob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = active.outputFilename || "vysledek.png";
+  a.download = active.outputFilename || "result.png";
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -586,12 +811,13 @@ downloadZipBtn.addEventListener("click", async () => {
   const doneItems = state.items.filter((i) => i.status === "done" && i.resultBlob);
   if (!doneItems.length) return;
 
+  const JSZip = await getJSZip();
   const zip = new JSZip();
   const usedNames = new Set();
 
   for (const item of doneItems) {
     const finalBlob = await compositeBlobWithColor(item.resultBlob, state.bgColor);
-    let name = item.outputFilename || "vysledek.png";
+    let name = item.outputFilename || "result.png";
     let counter = 1;
     while (usedNames.has(name)) {
       const dot = name.lastIndexOf(".");
@@ -607,11 +833,12 @@ downloadZipBtn.addEventListener("click", async () => {
   const url = URL.createObjectURL(zipBlob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "vysledky-bez-pozadi.zip";
+  a.download = t("zipFilename");
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
 });
 
+applyLanguage();
 updateButtons();
