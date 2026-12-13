@@ -149,8 +149,8 @@ body {
 
 .mode-switcher {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
   margin-bottom: 12px;
 }
 
@@ -281,6 +281,40 @@ body {
   width: 15px;
   height: 15px;
   cursor: pointer;
+}
+
+.color-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-key-row input[type="color"] {
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+#eyedropperBtn.active {
+  border-color: var(--primary);
+  background: rgba(59, 130, 246, 0.25);
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.range-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--primary);
 }
 
 .drop-zone {

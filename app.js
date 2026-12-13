@@ -55,6 +55,15 @@ const I18N = {
     modeLocalDesc: "ISNet WASM/WebGPU in browser",
     modeOpenRouterTitle: "Mode B: OpenRouter API",
     modeOpenRouterDesc: "AI edit & custom prompt",
+    modeColorKeyTitle: "Mode C: Color Key",
+    modeColorKeyDesc: "Eyedropper & smooth edges",
+    colorKeyPickLabel: "Target background color",
+    eyedropperBtn: "🧪 Pick from image",
+    eyedropperPicking: "Click on image...",
+    colorToleranceLabel: "Tolerance:",
+    colorFeatherLabel: "Edge smoothing:",
+    colorKeyHint:
+      'Upload an image, click "Pick from image", click on the background color in the preview, and run Remove Background.',
     localModelLabel: "Model (runs locally in your browser)",
     modelQuint8: "isnet_quint8 (Fastest • ~40 MB)",
     modelFp16: "isnet_fp16 (Balanced • half precision)",
@@ -135,6 +144,15 @@ const I18N = {
     modeLocalDesc: "ISNet WASM/WebGPU v prohlížeči",
     modeOpenRouterTitle: "Režim B: OpenRouter API",
     modeOpenRouterDesc: "AI úprava & vlastní prompt",
+    modeColorKeyTitle: "Režim C: Podle barvy",
+    modeColorKeyDesc: "Kapátko & uhlazení okrajů",
+    colorKeyPickLabel: "Barva pozadí k odebrání",
+    eyedropperBtn: "🧪 Nabrat z obrázku",
+    eyedropperPicking: "Klikněte do obrázku...",
+    colorToleranceLabel: "Tolerance:",
+    colorFeatherLabel: "Uhlazení okrajů:",
+    colorKeyHint:
+      'Nahrajte obrázek, klikněte na „Nabrat z obrázku“, klikněte v náhledu na barvu pozadí a spusťte Odstranit pozadí.',
     localModelLabel: "Model (běží lokálně ve vašem prohlížeči)",
     modelQuint8: "isnet_quint8 (Nejrychlejší • ~40 MB)",
     modelFp16: "isnet_fp16 (Vyvážený • poloviční přesnost)",
@@ -215,6 +233,7 @@ const state = {
   panX: 0,
   panY: 0,
   panMode: false,
+  eyedropperActive: false,
   brushActive: false,
   brushMode: "keep", // "keep" | "erase"
   brushSize: 35,
@@ -236,8 +255,17 @@ function t(key, vars = {}) {
 const apiStatusPill = document.getElementById("apiStatusPill");
 const modeLocalBtn = document.getElementById("modeLocalBtn");
 const modeOpenRouterBtn = document.getElementById("modeOpenRouterBtn");
+const modeColorKeyBtn = document.getElementById("modeColorKeyBtn");
 const localSettings = document.getElementById("localSettings");
 const openrouterSettings = document.getElementById("openrouterSettings");
+const colorKeySettings = document.getElementById("colorKeySettings");
+const colorKeyPicker = document.getElementById("colorKeyPicker");
+const colorKeyHex = document.getElementById("colorKeyHex");
+const eyedropperBtn = document.getElementById("eyedropperBtn");
+const colorToleranceRange = document.getElementById("colorToleranceRange");
+const colorToleranceVal = document.getElementById("colorToleranceVal");
+const colorFeatherRange = document.getElementById("colorFeatherRange");
+const colorFeatherVal = document.getElementById("colorFeatherVal");
 const localModelSelect = document.getElementById("localModelSelect");
 const openrouterModelSelect = document.getElementById("openrouterModelSelect");
 const customModelInput = document.getElementById("customModelInput");
@@ -357,17 +385,49 @@ toggleKeyVisibilityBtn.addEventListener("click", () => {
 
 function setMode(mode) {
   state.mode = mode;
+  if (mode !== "colorkey" && state.eyedropperActive) {
+    state.eyedropperActive = false;
+    eyedropperBtn.classList.remove("active");
+    applyTransform();
+  }
   const isLocal = mode === "local";
+  const isOpenRouter = mode === "openrouter";
+  const isColorKey = mode === "colorkey";
   modeLocalBtn.classList.toggle("active", isLocal);
   modeLocalBtn.setAttribute("aria-selected", String(isLocal));
-  modeOpenRouterBtn.classList.toggle("active", !isLocal);
-  modeOpenRouterBtn.setAttribute("aria-selected", String(!isLocal));
+  modeOpenRouterBtn.classList.toggle("active", isOpenRouter);
+  modeOpenRouterBtn.setAttribute("aria-selected", String(isOpenRouter));
+  modeColorKeyBtn.classList.toggle("active", isColorKey);
+  modeColorKeyBtn.setAttribute("aria-selected", String(isColorKey));
   localSettings.classList.toggle("hidden", !isLocal);
-  openrouterSettings.classList.toggle("hidden", isLocal);
+  openrouterSettings.classList.toggle("hidden", !isOpenRouter);
+  colorKeySettings.classList.toggle("hidden", !isColorKey);
 }
 
 modeLocalBtn.addEventListener("click", () => setMode("local"));
 modeOpenRouterBtn.addEventListener("click", () => setMode("openrouter"));
+modeColorKeyBtn.addEventListener("click", () => setMode("colorkey"));
+
+colorKeyPicker.addEventListener("input", () => {
+  colorKeyHex.textContent = colorKeyPicker.value;
+});
+colorToleranceRange.addEventListener("input", () => {
+  colorToleranceVal.textContent = colorToleranceRange.value;
+});
+colorFeatherRange.addEventListener("input", () => {
+  colorFeatherVal.textContent = colorFeatherRange.value;
+});
+
+eyedropperBtn.addEventListener("click", () => {
+  if (state.items.length === 0) return;
+  if (state.brushActive) exitBrushMode();
+  state.eyedropperActive = !state.eyedropperActive;
+  eyedropperBtn.classList.toggle("active", state.eyedropperActive);
+  eyedropperBtn.textContent = state.eyedropperActive
+    ? t("eyedropperPicking")
+    : t("eyedropperBtn");
+  applyTransform();
+});
 
 openrouterModelSelect.addEventListener("change", () => {
   const isCustom = openrouterModelSelect.value === "custom";
@@ -596,6 +656,8 @@ function applyTransform() {
   if (state.panMode) {
     compareContainer.style.cursor = "grab";
     brushCanvas.style.cursor = "grab";
+  } else if (state.eyedropperActive) {
+    compareContainer.style.cursor = "crosshair";
   } else if (state.brushActive) {
     compareContainer.style.cursor = "crosshair";
     brushCanvas.style.cursor = "crosshair";
@@ -674,7 +736,32 @@ viewerStage.addEventListener("mousedown", (e) => {
   }
 });
 
-compareContainer.addEventListener("mousedown", (e) => {
+compareContainer.addEventListener("mousedown", async (e) => {
+  if (state.eyedropperActive && e.button === 0) {
+    e.preventDefault();
+    const active = state.items[state.activeIndex];
+    if (active) {
+      const rect = compareContainer.getBoundingClientRect();
+      const bmp = await createImageBitmap(active.file);
+      const px = Math.min(bmp.width - 1, Math.max(0, Math.round(((e.clientX - rect.left) / rect.width) * bmp.width)));
+      const py = Math.min(bmp.height - 1, Math.max(0, Math.round(((e.clientY - rect.top) / rect.height) * bmp.height)));
+      const c = document.createElement("canvas");
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
+      const hex = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+      colorKeyPicker.value = hex;
+      colorKeyHex.textContent = hex;
+    }
+    state.eyedropperActive = false;
+    eyedropperBtn.classList.remove("active");
+    eyedropperBtn.textContent = t("eyedropperBtn");
+    applyTransform();
+    return;
+  }
   if (e.button !== 0 || state.panMode || spaceHeld || state.brushActive) return;
   draggingSlider = true;
   updateSliderFromEvent(e.clientX);
@@ -1139,6 +1226,58 @@ function extractDataUriFromChat(data) {
   return null;
 }
 
+async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
+  const bmp = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imgData.data;
+
+  const tr = parseInt(hexColor.slice(1, 3), 16);
+  const tg = parseInt(hexColor.slice(3, 5), 16);
+  const tb = parseInt(hexColor.slice(5, 7), 16);
+
+  const tol = Number(tolerance);
+  const fea = Math.max(1, Number(feather));
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const a = data[i + 3];
+    if (a === 0) continue;
+
+    const dr = r - tr;
+    const dg = g - tg;
+    const db = b - tb;
+    // Perceptual weighted Euclidean distance
+    const dist = Math.sqrt(2 * dr * dr + 4 * dg * dg + 3 * db * db) / 3;
+
+    if (dist <= tol) {
+      data[i + 3] = 0;
+    } else if (dist < tol + fea) {
+      const tNorm = (dist - tol) / fea;
+      // Smoothstep for natural anti-aliased edge
+      const smooth = tNorm * tNorm * (3 - 2 * tNorm);
+      data[i + 3] = Math.round(a * smooth);
+      // Subtle color despill on semi-transparent edge pixels
+      if (smooth > 0.05) {
+        data[i] = Math.min(255, Math.max(0, Math.round((r - tr * (1 - smooth)) / smooth)));
+        data[i + 1] = Math.min(255, Math.max(0, Math.round((g - tg * (1 - smooth)) / smooth)));
+        data[i + 2] = Math.min(255, Math.max(0, Math.round((b - tb * (1 - smooth)) / smooth)));
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
 async function processLocalBrowser(file, modelName, statusPrefix) {
   if (window.location.protocol === "file:") {
     throw new Error(
@@ -1280,17 +1419,26 @@ processAllBtn.addEventListener("click", async () => {
 
     const start = performance.now();
     try {
-      const outBlob =
-        mode === "local"
-          ? await processLocalBrowser(item.file, model, prefix)
-          : await processOpenRouterBrowser(
-              item.file,
-              model,
-              prompt,
-              apiKey,
-              autoTransparent,
-              prefix
-            );
+      let outBlob;
+      if (mode === "local") {
+        outBlob = await processLocalBrowser(item.file, model, prefix);
+      } else if (mode === "colorkey") {
+        outBlob = await processColorKeyBrowser(
+          item.file,
+          colorKeyPicker.value,
+          colorToleranceRange.value,
+          colorFeatherRange.value
+        );
+      } else {
+        outBlob = await processOpenRouterBrowser(
+          item.file,
+          model,
+          prompt,
+          apiKey,
+          autoTransparent,
+          prefix
+        );
+      }
 
       const bitmap = await createImageBitmap(outBlob);
       if (item.resultUrl) URL.revokeObjectURL(item.resultUrl);

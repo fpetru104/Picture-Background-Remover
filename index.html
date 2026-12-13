@@ -53,6 +53,17 @@
               <span class="mode-title" data-i18n="modeOpenRouterTitle">Mode B: OpenRouter API</span>
               <span class="mode-desc" data-i18n="modeOpenRouterDesc">AI edit &amp; custom prompt</span>
             </button>
+            <button
+              type="button"
+              class="mode-btn"
+              id="modeColorKeyBtn"
+              data-mode="colorkey"
+              role="tab"
+              aria-selected="false"
+            >
+              <span class="mode-title" data-i18n="modeColorKeyTitle">Mode C: Color Key</span>
+              <span class="mode-desc" data-i18n="modeColorKeyDesc">Eyedropper &amp; smooth edges</span>
+            </button>
           </div>
 
           <!-- Mode A Settings -->
@@ -120,6 +131,31 @@
               <input type="checkbox" id="autoTransparentCheck" checked />
               <span data-i18n="autoTransparentLabel">Make output background transparent (alpha channel)</span>
             </label>
+          </div>
+
+          <!-- Mode C Settings -->
+          <div id="colorKeySettings" class="mode-settings hidden">
+            <label class="field-label" data-i18n="colorKeyPickLabel">Target background color</label>
+            <div class="color-key-row">
+              <input type="color" id="colorKeyPicker" value="#ffffff" />
+              <code id="colorKeyHex">#ffffff</code>
+              <button type="button" id="eyedropperBtn" class="btn btn-ghost btn-sm" data-i18n="eyedropperBtn">
+                🧪 Pick from image
+              </button>
+            </div>
+            <label class="range-row">
+              <span data-i18n="colorToleranceLabel">Tolerance:</span>
+              <input type="range" id="colorToleranceRange" min="5" max="180" value="45" />
+              <code id="colorToleranceVal">45</code>
+            </label>
+            <label class="range-row">
+              <span data-i18n="colorFeatherLabel">Edge smoothing:</span>
+              <input type="range" id="colorFeatherRange" min="0" max="80" value="25" />
+              <code id="colorFeatherVal">25</code>
+            </label>
+            <p class="hint" data-i18n="colorKeyHint">
+              Upload an image, click "Pick from image", click on the background color in the preview, and run Remove Background.
+            </p>
           </div>
         </section>
 
