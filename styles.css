@@ -584,6 +584,13 @@ body {
   gap: 8px;
 }
 
+.quick-edits {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
 .zoom-controls {
   display: inline-flex;
   align-items: center;

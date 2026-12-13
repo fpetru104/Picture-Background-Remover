@@ -77,6 +77,15 @@
             <p class="hint" data-i18n="localHint">
               Your images never leave your device – the AI model runs directly in your browser (cached after first download).
             </p>
+            <label class="checkbox-row" for="sharpOnlyCheck">
+              <input type="checkbox" id="sharpOnlyCheck" />
+              <span data-i18n="sharpOnlyLabel">🎯 Keep only sharp (in-focus) subjects</span>
+            </label>
+            <label class="range-row hidden" id="sharpThresholdRow">
+              <span data-i18n="sharpThresholdLabel">Sharpness threshold:</span>
+              <input type="range" id="sharpThresholdRange" min="10" max="80" value="30" />
+              <code id="sharpThresholdVal">30</code>
+            </label>
           </div>
 
           <!-- Mode B Settings -->
@@ -218,6 +227,21 @@
             </label>
           </div>
 
+          <div class="quick-edits">
+            <button type="button" id="invertColorsBtn" class="btn btn-ghost btn-sm" disabled title="Invert colors (negative)" data-i18n="invertBtn" data-i18n-title="invertTitle">
+              🌓 Invert
+            </button>
+            <button type="button" id="grayscaleBtn" class="btn btn-ghost btn-sm" disabled title="Convert to grayscale" data-i18n="grayscaleBtn" data-i18n-title="grayscaleTitle">
+              ⚫ Grayscale
+            </button>
+            <button type="button" id="flipHBtn" class="btn btn-ghost btn-sm" disabled title="Flip horizontally" data-i18n="flipHBtn" data-i18n-title="flipHTitle">
+              ↔️ Flip
+            </button>
+            <button type="button" id="rotate90Btn" class="btn btn-ghost btn-sm" disabled title="Rotate 90° clockwise" data-i18n="rotate90Btn" data-i18n-title="rotate90Title">
+              ↻ 90°
+            </button>
+          </div>
+
           <div class="download-controls">
             <div class="zoom-controls">
               <button type="button" id="zoomOutBtn" class="btn btn-ghost btn-sm" title="Zoom out" data-i18n-title="zoomOutTitle">−</button>
@@ -244,7 +268,7 @@
               − Erase (Remove)
             </button>
           </div>
-          <label class="brush-size-label">
+          <label class="brush-size-label" title="Brush size (shortcuts: [ and ])" data-i18n-title="brushSizeTitle">
             <span data-i18n="brushSizeLabel">Size:</span>
             <input type="range" id="brushSizeRange" min="5" max="150" value="35" />
             <code id="brushSizeVal">35px</code>
@@ -253,8 +277,13 @@
             <input type="checkbox" id="smartBrushCheck" checked />
             <span data-i18n="smartBrushLabel">✨ Smart Snap</span>
           </label>
+          <label class="brush-size-label" title="Smart Snap color sensitivity" data-i18n-title="smartToleranceTitle">
+            <span data-i18n="smartToleranceLabel">Sensitivity:</span>
+            <input type="range" id="smartToleranceRange" min="20" max="180" value="90" />
+            <code id="smartToleranceVal">90</code>
+          </label>
           <div class="brush-actions">
-            <button type="button" id="brushUndoBtn" class="btn btn-ghost btn-sm" disabled data-i18n="brushUndoBtn">
+            <button type="button" id="brushUndoBtn" class="btn btn-ghost btn-sm" disabled title="Undo (Ctrl+Z)" data-i18n="brushUndoBtn" data-i18n-title="brushUndoTitle">
               ↶ Undo
             </button>
             <button type="button" id="brushDoneBtn" class="btn btn-secondary btn-sm" data-i18n="brushDoneBtn">

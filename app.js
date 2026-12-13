@@ -70,6 +70,9 @@ const I18N = {
     modelFull: "isnet (Full precision • largest)",
     localHint:
       "Your images never leave your device – the AI model runs directly in your browser (cached after first download).",
+    sharpOnlyLabel: "🎯 Keep only sharp (in-focus) subjects",
+    sharpThresholdLabel: "Sharpness threshold:",
+    filteringSharp: "Filtering sharp subjects...",
     keyBannerOk: "✓ OpenRouter API key is ready (stored locally in your browser)",
     keyBannerMissing:
       "⚠ Enter your OpenRouter API key below (stored only locally in your browser).",
@@ -124,14 +127,26 @@ const I18N = {
     brushKeepBtn: "+ Keep (Restore)",
     brushEraseBtn: "− Erase (Remove)",
     brushSizeLabel: "Size:",
+    brushSizeTitle: "Brush size (shortcuts: [ and ])",
     smartBrushLabel: "✨ Smart Snap",
     smartBrushTitle: "Automatically snaps to similar colors/edges so imprecise strokes stay clean",
+    smartToleranceLabel: "Sensitivity:",
+    smartToleranceTitle: "Smart Snap color tolerance (higher = covers more shades)",
     zoomOutTitle: "Zoom out",
     zoomResetTitle: "Reset zoom (100%)",
     zoomInTitle: "Zoom in",
     panModeTitle: "Pan image (or right-click drag / Space+drag)",
     brushUndoBtn: "↶ Undo",
+    brushUndoTitle: "Undo last stroke (Ctrl+Z)",
     brushDoneBtn: "✓ Done",
+    invertBtn: "🌓 Invert",
+    invertTitle: "Invert colors (negative, e.g. white logo to black)",
+    grayscaleBtn: "⚫ Grayscale",
+    grayscaleTitle: "Convert to grayscale",
+    flipHBtn: "↔️ Flip",
+    flipHTitle: "Flip horizontally",
+    rotate90Btn: "↻ 90°",
+    rotate90Title: "Rotate 90° clockwise",
   },
   cs: {
     pageTitle: "Odstraňovač pozadí | Prohlížečová verze + OpenRouter",
@@ -159,6 +174,9 @@ const I18N = {
     modelFull: "isnet (Plná přesnost • největší)",
     localHint:
       "Obrázky nikam neodesíláte – AI model běží přímo ve vašem prohlížeči (při prvním spuštění se stáhne do mezipaměti).",
+    sharpOnlyLabel: "🎯 Ponechat jen zaostřené objekty",
+    sharpThresholdLabel: "Práh ostrosti:",
+    filteringSharp: "Filtruji zaostřené objekty...",
     keyBannerOk: "✓ OpenRouter API klíč je připraven (uložen lokálně v prohlížeči)",
     keyBannerMissing:
       "⚠ Zadejte svůj OpenRouter API klíč níže (uloží se jen lokálně v prohlížeči).",
@@ -213,14 +231,26 @@ const I18N = {
     brushKeepBtn: "+ Přidat (Obnovit)",
     brushEraseBtn: "− Odebrat (Smazat)",
     brushSizeLabel: "Velikost:",
+    brushSizeTitle: "Velikost štětce (zkratky: [ a ] nebo klávesy vedle P)",
     smartBrushLabel: "✨ Chytrý štětec",
     smartBrushTitle: "Automaticky se přichytává k podobným barvám a hranám, i když nemáte přesnou ruku",
+    smartToleranceLabel: "Citlivost:",
+    smartToleranceTitle: "Tolerance barev pro Chytrý štětec (vyšší = zabere více odstínů)",
     zoomOutTitle: "Oddálit",
     zoomResetTitle: "Obnovit zoom (100 %)",
     zoomInTitle: "Přiblížit",
     panModeTitle: "Posunout obrázek (nebo tažení pravým tlačítkem / Mezerník)",
     brushUndoBtn: "↶ Zpět",
+    brushUndoTitle: "Vrátit poslední tah (Ctrl+Z)",
     brushDoneBtn: "✓ Hotovo",
+    invertBtn: "🌓 Negativ",
+    invertTitle: "Invertovat barvy (např. z bílého loga černé)",
+    grayscaleBtn: "⚫ Černobíle",
+    grayscaleTitle: "Převést na stupně šedi",
+    flipHBtn: "↔️ Zrcadlit",
+    flipHTitle: "Převrátit vodorovně",
+    rotate90Btn: "↻ 90°",
+    rotate90Title: "Otočit o 90° doprava",
   },
 };
 
@@ -267,6 +297,10 @@ const colorToleranceVal = document.getElementById("colorToleranceVal");
 const colorFeatherRange = document.getElementById("colorFeatherRange");
 const colorFeatherVal = document.getElementById("colorFeatherVal");
 const localModelSelect = document.getElementById("localModelSelect");
+const sharpOnlyCheck = document.getElementById("sharpOnlyCheck");
+const sharpThresholdRow = document.getElementById("sharpThresholdRow");
+const sharpThresholdRange = document.getElementById("sharpThresholdRange");
+const sharpThresholdVal = document.getElementById("sharpThresholdVal");
 const openrouterModelSelect = document.getElementById("openrouterModelSelect");
 const customModelInput = document.getElementById("customModelInput");
 const openrouterKeyBanner = document.getElementById("openrouterKeyBanner");
@@ -308,6 +342,8 @@ const brushEraseBtn = document.getElementById("brushEraseBtn");
 const brushSizeRange = document.getElementById("brushSizeRange");
 const brushSizeVal = document.getElementById("brushSizeVal");
 const smartBrushCheck = document.getElementById("smartBrushCheck");
+const smartToleranceRange = document.getElementById("smartToleranceRange");
+const smartToleranceVal = document.getElementById("smartToleranceVal");
 const brushUndoBtn = document.getElementById("brushUndoBtn");
 const brushDoneBtn = document.getElementById("brushDoneBtn");
 const brushCanvas = document.getElementById("brushCanvas");
@@ -319,6 +355,10 @@ const zoomOutBtn = document.getElementById("zoomOutBtn");
 const zoomResetBtn = document.getElementById("zoomResetBtn");
 const zoomInBtn = document.getElementById("zoomInBtn");
 const panModeBtn = document.getElementById("panModeBtn");
+const invertColorsBtn = document.getElementById("invertColorsBtn");
+const grayscaleBtn = document.getElementById("grayscaleBtn");
+const flipHBtn = document.getElementById("flipHBtn");
+const rotate90Btn = document.getElementById("rotate90Btn");
 
 function applyLanguage() {
   document.documentElement.lang = state.lang;
@@ -407,6 +447,13 @@ function setMode(mode) {
 modeLocalBtn.addEventListener("click", () => setMode("local"));
 modeOpenRouterBtn.addEventListener("click", () => setMode("openrouter"));
 modeColorKeyBtn.addEventListener("click", () => setMode("colorkey"));
+
+sharpOnlyCheck.addEventListener("change", () => {
+  sharpThresholdRow.classList.toggle("hidden", !sharpOnlyCheck.checked);
+});
+sharpThresholdRange.addEventListener("input", () => {
+  sharpThresholdVal.textContent = sharpThresholdRange.value;
+});
 
 colorKeyPicker.addEventListener("input", () => {
   colorKeyHex.textContent = colorKeyPicker.value;
@@ -538,6 +585,7 @@ function updateButtons() {
   const hasItems = state.items.length > 0;
   const doneItems = state.items.filter((i) => i.status === "done");
   const active = state.items[state.activeIndex];
+  const hasActive = Boolean(active && !state.isProcessing);
   const canEdit = Boolean(active && active.status === "done" && !state.isProcessing);
 
   processAllBtn.disabled = !hasItems || state.isProcessing;
@@ -545,6 +593,10 @@ function updateButtons() {
   downloadZipBtn.disabled = doneItems.length === 0 || state.isProcessing;
   downloadSingleBtn.disabled = !canEdit;
   toggleBrushBtn.disabled = !canEdit;
+  invertColorsBtn.disabled = !hasActive;
+  grayscaleBtn.disabled = !hasActive;
+  flipHBtn.disabled = !hasActive;
+  rotate90Btn.disabled = !hasActive;
   brushUndoBtn.disabled = !(active && active.undoStack && active.undoStack.length > 0);
 }
 
@@ -702,10 +754,30 @@ let panStartY = 0;
 let spaceHeld = false;
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && state.brushActive && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
-    e.preventDefault();
-    spaceHeld = true;
-    brushCanvas.style.cursor = "grab";
+  const tag = document.activeElement?.tagName;
+  if (tag === "TEXTAREA" || tag === "INPUT") return;
+
+  if (state.brushActive) {
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {
+      e.preventDefault();
+      undoBrushStroke();
+      return;
+    }
+    if (e.code === "BracketLeft" || e.key === "[") {
+      e.preventDefault();
+      setBrushSize(state.brushSize - 5);
+      return;
+    }
+    if (e.code === "BracketRight" || e.key === "]") {
+      e.preventDefault();
+      setBrushSize(state.brushSize + 5);
+      return;
+    }
+    if (e.code === "Space") {
+      e.preventDefault();
+      spaceHeld = true;
+      brushCanvas.style.cursor = "grab";
+    }
   }
 });
 window.addEventListener("keyup", (e) => {
@@ -920,8 +992,8 @@ function paintSmartBrushCircle(cx, cy, radius) {
 
   // Connected edge-stopping BFS from brush center within radius
   const r2 = radius * radius;
-  const colorThreshold = 90;
-  const edgeThreshold = 48;
+  const colorThreshold = Number(smartToleranceRange.value);
+  const edgeThreshold = Math.max(20, Math.round(colorThreshold * 0.55));
   const isKeep = state.brushMode === "keep";
 
   const visited = new Uint8Array(w * h);
@@ -1151,18 +1223,114 @@ brushEraseBtn.addEventListener("click", () => {
   ghostOriginal.classList.add("hidden");
 });
 
-brushSizeRange.addEventListener("input", () => {
-  state.brushSize = Number(brushSizeRange.value);
+function setBrushSize(nextSize) {
+  state.brushSize = Math.max(5, Math.min(150, Number(nextSize)));
+  brushSizeRange.value = String(state.brushSize);
   brushSizeVal.textContent = `${state.brushSize}px`;
-});
+  if (!brushCursor.classList.contains("hidden")) {
+    brushCursor.style.width = `${state.brushSize}px`;
+    brushCursor.style.height = `${state.brushSize}px`;
+  }
+}
 
-brushUndoBtn.addEventListener("click", () => {
+function undoBrushStroke() {
   const active = state.items[state.activeIndex];
   if (!active || !active.undoStack || !active.undoStack.length) return;
   const imgData = active.undoStack.pop();
   brushCanvas.getContext("2d").putImageData(imgData, 0, 0);
   commitBrushChanges();
+}
+
+brushSizeRange.addEventListener("input", () => setBrushSize(brushSizeRange.value));
+
+smartToleranceRange.addEventListener("input", () => {
+  smartToleranceVal.textContent = smartToleranceRange.value;
 });
+
+smartBrushCheck.addEventListener("change", () => {
+  smartToleranceRange.disabled = !smartBrushCheck.checked;
+});
+
+brushUndoBtn.addEventListener("click", undoBrushStroke);
+
+async function transformActiveImage(mode) {
+  const active = state.items[state.activeIndex];
+  if (!active || state.isProcessing) return;
+
+  const isProcessed = active.status === "done" && active.resultBlob;
+  const sourceBlob = isProcessed ? active.resultBlob : active.file;
+  const bmp = await createImageBitmap(sourceBlob);
+
+  const canvas = document.createElement("canvas");
+  if (mode === "rotate90") {
+    canvas.width = bmp.height;
+    canvas.height = bmp.width;
+  } else {
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+  }
+
+  const ctx = canvas.getContext("2d");
+  if (mode === "flipH") {
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(bmp, 0, 0);
+  } else if (mode === "rotate90") {
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+  } else {
+    ctx.drawImage(bmp, 0, 0);
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imgData.data;
+    if (mode === "invert") {
+      for (let i = 0; i < d.length; i += 4) {
+        d[i] = 255 - d[i];
+        d[i + 1] = 255 - d[i + 1];
+        d[i + 2] = 255 - d[i + 2];
+      }
+    } else if (mode === "grayscale") {
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+        d[i] = lum;
+        d[i + 1] = lum;
+        d[i + 2] = lum;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+  bmp.close();
+
+  const newBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!newBlob) return;
+
+  if (isProcessed) {
+    if (active.resultUrl) URL.revokeObjectURL(active.resultUrl);
+    active.resultBlob = newBlob;
+    active.resultUrl = URL.createObjectURL(newBlob);
+    active.width = canvas.width;
+    active.height = canvas.height;
+    if (state.brushActive) {
+      const bCtx = brushCanvas.getContext("2d");
+      brushCanvas.width = canvas.width;
+      brushCanvas.height = canvas.height;
+      bCtx.drawImage(canvas, 0, 0);
+    }
+  } else {
+    URL.revokeObjectURL(active.originalUrl);
+    active.file = new File([newBlob], active.name, { type: "image/png" });
+    active.originalUrl = URL.createObjectURL(newBlob);
+  }
+
+  renderQueue();
+  renderPreview();
+  updateButtons();
+}
+
+invertColorsBtn.addEventListener("click", () => transformActiveImage("invert"));
+grayscaleBtn.addEventListener("click", () => transformActiveImage("grayscale"));
+flipHBtn.addEventListener("click", () => transformActiveImage("flipH"));
+rotate90Btn.addEventListener("click", () => transformActiveImage("rotate90"));
 
 function selectBgButton(activeBtn, colorOrNull) {
   [bgTransparentBtn, bgWhiteBtn, bgBlackBtn].forEach((b) =>
@@ -1278,6 +1446,147 @@ async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
+async function filterSharpSubjects(origFile, cutoutBlob, thresholdPct) {
+  const origBmp = await createImageBitmap(origFile);
+  const cutBmp = await createImageBitmap(cutoutBlob);
+
+  const fullW = cutBmp.width;
+  const fullH = cutBmp.height;
+
+  // Analyze at scaled-down resolution for fast connected components + sharpness
+  const maxDim = 480;
+  const scale = Math.min(1, maxDim / Math.max(fullW, fullH));
+  const aw = Math.max(16, Math.round(fullW * scale));
+  const ah = Math.max(16, Math.round(fullH * scale));
+
+  const aCanvas = document.createElement("canvas");
+  aCanvas.width = aw;
+  aCanvas.height = ah;
+  const aCtx = aCanvas.getContext("2d");
+  aCtx.drawImage(origBmp, 0, 0, aw, ah);
+  origBmp.close();
+  const origPixels = aCtx.getImageData(0, 0, aw, ah).data;
+
+  const cCanvas = document.createElement("canvas");
+  cCanvas.width = aw;
+  cCanvas.height = ah;
+  const cCtx = cCanvas.getContext("2d");
+  cCtx.drawImage(cutBmp, 0, 0, aw, ah);
+  const cutPixels = cCtx.getImageData(0, 0, aw, ah).data;
+
+  // 1. Compute luminance and Laplacian sharpness per pixel
+  const total = aw * ah;
+  const lum = new Float32Array(total);
+  for (let i = 0; i < total; i++) {
+    const idx = i * 4;
+    lum[i] = 0.299 * origPixels[idx] + 0.587 * origPixels[idx + 1] + 0.114 * origPixels[idx + 2];
+  }
+
+  const lap = new Float32Array(total);
+  for (let y = 1; y < ah - 1; y++) {
+    for (let x = 1; x < aw - 1; x++) {
+      const p = y * aw + x;
+      lap[p] = Math.abs(
+        4 * lum[p] - lum[p - 1] - lum[p + 1] - lum[p - aw] - lum[p + aw]
+      );
+    }
+  }
+
+  // 2. Find connected components on the foreground alpha mask
+  const labels = new Int32Array(total);
+  const queue = new Int32Array(total);
+  const compScores = [0]; // index 0 unused
+  const compSizes = [0];
+  let currentLabel = 0;
+  const dirs = [-1, 1, -aw, aw];
+
+  for (let i = 0; i < total; i++) {
+    if (labels[i] !== 0 || cutPixels[i * 4 + 3] < 40) continue;
+    currentLabel++;
+    let head = 0;
+    let tail = 0;
+    labels[i] = currentLabel;
+    queue[tail++] = i;
+
+    const lapVals = [];
+    while (head < tail) {
+      const p = queue[head++];
+      lapVals.push(lap[p]);
+      const px = p % aw;
+
+      for (let d = 0; d < 4; d++) {
+        const np = p + dirs[d];
+        if (np < 0 || np >= total || labels[np] !== 0) continue;
+        if (Math.abs((np % aw) - px) > 1) continue;
+        if (cutPixels[np * 4 + 3] >= 40) {
+          labels[np] = currentLabel;
+          queue[tail++] = np;
+        }
+      }
+    }
+
+    // Score component by average of its top 15% sharpest pixels (so smooth skin/clothing never hurts score)
+    lapVals.sort((a, b) => b - a);
+    const topCount = Math.max(5, Math.floor(lapVals.length * 0.15));
+    let sumTop = 0;
+    for (let k = 0; k < Math.min(topCount, lapVals.length); k++) {
+      sumTop += lapVals[k];
+    }
+    const score = sumTop / Math.min(topCount, lapVals.length);
+    compScores.push(score);
+    compSizes.push(lapVals.length);
+  }
+
+  // Find max sharpness score among meaningful components (>= 0.3% of image area)
+  const minArea = total * 0.003;
+  let maxScore = 1e-3;
+  for (let l = 1; l <= currentLabel; l++) {
+    if (compSizes[l] >= minArea && compScores[l] > maxScore) {
+      maxScore = compScores[l];
+    }
+  }
+
+  // Keep only components whose sharpness meets thresholdPct% of the sharpest subject
+  const keepRatio = Number(thresholdPct) / 100;
+  const keepComp = new Uint8Array(currentLabel + 1);
+  for (let l = 1; l <= currentLabel; l++) {
+    if (compSizes[l] >= minArea && compScores[l] >= maxScore * keepRatio) {
+      keepComp[l] = 1;
+    }
+  }
+
+  // Build whole-object mask (no holes inside kept subjects)
+  const mCanvas = document.createElement("canvas");
+  mCanvas.width = aw;
+  mCanvas.height = ah;
+  const mCtx = mCanvas.getContext("2d");
+  const mImg = mCtx.createImageData(aw, ah);
+  for (let i = 0; i < total; i++) {
+    const lbl = labels[i];
+    if (lbl > 0 && keepComp[lbl]) {
+      const idx = i * 4;
+      mImg.data[idx] = 255;
+      mImg.data[idx + 1] = 255;
+      mImg.data[idx + 2] = 255;
+      mImg.data[idx + 3] = 255;
+    }
+  }
+  mCtx.putImageData(mImg, 0, 0);
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = fullW;
+  outCanvas.height = fullH;
+  const outCtx = outCanvas.getContext("2d");
+  outCtx.drawImage(cutBmp, 0, 0);
+  cutBmp.close();
+
+  outCtx.globalCompositeOperation = "destination-in";
+  outCtx.imageSmoothingEnabled = true;
+  outCtx.drawImage(mCanvas, 0, 0, fullW, fullH);
+
+  return new Promise((resolve) => outCanvas.toBlob(resolve, "image/png"));
+}
+
 async function processLocalBrowser(file, modelName, statusPrefix) {
   if (window.location.protocol === "file:") {
     throw new Error(
@@ -1287,7 +1596,7 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
     );
   }
   const removeBackground = await getRemoveBackgroundFn();
-  return removeBackground(file, {
+  let blob = await removeBackground(file, {
     publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
     model: modelName,
     output: { format: "image/png" },
@@ -1298,6 +1607,12 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
       }
     },
   });
+
+  if (sharpOnlyCheck.checked) {
+    processingText.textContent = `${statusPrefix} • ${t("filteringSharp")}`;
+    blob = await filterSharpSubjects(file, blob, sharpThresholdRange.value);
+  }
+  return blob;
 }
 
 async function processOpenRouterBrowser(
