@@ -545,8 +545,20 @@ body {
 
 .download-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#panModeBtn.active {
+  border-color: var(--primary);
+  background: rgba(59, 130, 246, 0.25);
 }
 
 .brush-toolbar {
@@ -592,6 +604,11 @@ body {
   accent-color: var(--primary);
 }
 
+.brush-smart-label {
+  margin-top: 0;
+  color: var(--text);
+}
+
 .ghost-original {
   position: absolute;
   inset: 0;
@@ -610,6 +627,22 @@ body {
   cursor: crosshair;
   touch-action: none;
   z-index: 5;
+}
+
+.brush-cursor {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+  z-index: 9999;
+}
+
+.brush-cursor.erase {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
 }
 
 .meta-badge {
@@ -637,6 +670,11 @@ body {
   padding: 20px;
   overflow: hidden;
   user-select: none;
+  transition: box-shadow 0.15s ease;
+}
+
+.viewer-stage.dragover {
+  box-shadow: inset 0 0 0 3px var(--primary);
 }
 
 .empty-state {

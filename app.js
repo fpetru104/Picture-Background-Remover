@@ -115,6 +115,12 @@ const I18N = {
     brushKeepBtn: "+ Keep (Restore)",
     brushEraseBtn: "− Erase (Remove)",
     brushSizeLabel: "Size:",
+    smartBrushLabel: "✨ Smart Snap",
+    smartBrushTitle: "Automatically snaps to similar colors/edges so imprecise strokes stay clean",
+    zoomOutTitle: "Zoom out",
+    zoomResetTitle: "Reset zoom (100%)",
+    zoomInTitle: "Zoom in",
+    panModeTitle: "Pan image (or right-click drag / Space+drag)",
     brushUndoBtn: "↶ Undo",
     brushDoneBtn: "✓ Done",
   },
@@ -189,6 +195,12 @@ const I18N = {
     brushKeepBtn: "+ Přidat (Obnovit)",
     brushEraseBtn: "− Odebrat (Smazat)",
     brushSizeLabel: "Velikost:",
+    smartBrushLabel: "✨ Chytrý štětec",
+    smartBrushTitle: "Automaticky se přichytává k podobným barvám a hranám, i když nemáte přesnou ruku",
+    zoomOutTitle: "Oddálit",
+    zoomResetTitle: "Obnovit zoom (100 %)",
+    zoomInTitle: "Přiblížit",
+    panModeTitle: "Posunout obrázek (nebo tažení pravým tlačítkem / Mezerník)",
     brushUndoBtn: "↶ Zpět",
     brushDoneBtn: "✓ Hotovo",
   },
@@ -199,6 +211,10 @@ const state = {
   mode: "local",
   bgColor: null,
   sliderPct: 50,
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+  panMode: false,
   brushActive: false,
   brushMode: "keep", // "keep" | "erase"
   brushSize: 35,
@@ -263,11 +279,18 @@ const brushKeepBtn = document.getElementById("brushKeepBtn");
 const brushEraseBtn = document.getElementById("brushEraseBtn");
 const brushSizeRange = document.getElementById("brushSizeRange");
 const brushSizeVal = document.getElementById("brushSizeVal");
+const smartBrushCheck = document.getElementById("smartBrushCheck");
 const brushUndoBtn = document.getElementById("brushUndoBtn");
 const brushDoneBtn = document.getElementById("brushDoneBtn");
 const brushCanvas = document.getElementById("brushCanvas");
+const brushCursor = document.getElementById("brushCursor");
 const ghostOriginal = document.getElementById("ghostOriginal");
 const compareTags = document.querySelectorAll(".compare-tag");
+const viewerStage = document.getElementById("viewerStage");
+const zoomOutBtn = document.getElementById("zoomOutBtn");
+const zoomResetBtn = document.getElementById("zoomResetBtn");
+const zoomInBtn = document.getElementById("zoomInBtn");
+const panModeBtn = document.getElementById("panModeBtn");
 
 function applyLanguage() {
   document.documentElement.lang = state.lang;
@@ -434,6 +457,23 @@ dropZone.addEventListener("drop", (e) => {
   }
 });
 
+viewerStage.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  viewerStage.classList.add("dragover");
+});
+viewerStage.addEventListener("dragleave", (e) => {
+  if (!viewerStage.contains(e.relatedTarget)) {
+    viewerStage.classList.remove("dragover");
+  }
+});
+viewerStage.addEventListener("drop", (e) => {
+  e.preventDefault();
+  viewerStage.classList.remove("dragover");
+  if (e.dataTransfer?.files?.length) {
+    addFiles(e.dataTransfer.files);
+  }
+});
+
 function updateButtons() {
   const hasItems = state.items.length > 0;
   const doneItems = state.items.filter((i) => i.status === "done");
@@ -544,29 +584,145 @@ function updateSliderFromEvent(clientX) {
   applySlider(pct);
 }
 
+function applyTransform() {
+  if (state.zoom <= 1) {
+    state.zoom = 1;
+    state.panX = 0;
+    state.panY = 0;
+  }
+  compareContainer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+  zoomResetBtn.textContent = `${Math.round(state.zoom * 100)}%`;
+  panModeBtn.classList.toggle("active", state.panMode);
+  if (state.panMode) {
+    compareContainer.style.cursor = "grab";
+    brushCanvas.style.cursor = "grab";
+  } else if (state.brushActive) {
+    compareContainer.style.cursor = "crosshair";
+    brushCanvas.style.cursor = "crosshair";
+  } else {
+    compareContainer.style.cursor = "ew-resize";
+  }
+}
+
+function setZoom(nextZoom) {
+  state.zoom = Math.max(1, Math.min(6, Number(nextZoom.toFixed(2))));
+  applyTransform();
+}
+
+zoomInBtn.addEventListener("click", () => setZoom(state.zoom + 0.5));
+zoomOutBtn.addEventListener("click", () => setZoom(state.zoom - 0.5));
+zoomResetBtn.addEventListener("click", () => {
+  state.panMode = false;
+  state.panX = 0;
+  state.panY = 0;
+  setZoom(1);
+});
+panModeBtn.addEventListener("click", () => {
+  state.panMode = !state.panMode;
+  applyTransform();
+});
+
+viewerStage.addEventListener(
+  "wheel",
+  (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    if (compareContainer.classList.contains("hidden")) return;
+    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+    setZoom(state.zoom + delta);
+  },
+  { passive: false }
+);
+
+let isPanning = false;
+let panStartX = 0;
+let panStartY = 0;
+let spaceHeld = false;
+
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && state.brushActive && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
+    e.preventDefault();
+    spaceHeld = true;
+    brushCanvas.style.cursor = "grab";
+  }
+});
+window.addEventListener("keyup", (e) => {
+  if (e.code === "Space") {
+    spaceHeld = false;
+    applyTransform();
+  }
+});
+
+viewerStage.addEventListener("contextmenu", (e) => {
+  if (state.zoom > 1 || state.brushActive) e.preventDefault();
+});
+
+viewerStage.addEventListener("auxclick", (e) => {
+  if (e.button === 1) e.preventDefault();
+});
+
+viewerStage.addEventListener("mousedown", (e) => {
+  if (compareContainer.classList.contains("hidden")) return;
+  if (e.button === 1 || e.button === 2 || state.panMode || spaceHeld) {
+    e.preventDefault();
+    isPanning = true;
+    panStartX = e.clientX - state.panX;
+    panStartY = e.clientY - state.panY;
+    viewerStage.style.cursor = "grabbing";
+    brushCanvas.style.cursor = "grabbing";
+    return;
+  }
+});
+
 compareContainer.addEventListener("mousedown", (e) => {
-  if (state.brushActive) return;
+  if (e.button !== 0 || state.panMode || spaceHeld || state.brushActive) return;
   draggingSlider = true;
   updateSliderFromEvent(e.clientX);
 });
 window.addEventListener("mousemove", (e) => {
+  if (isPanning) {
+    state.panX = e.clientX - panStartX;
+    state.panY = e.clientY - panStartY;
+    applyTransform();
+    return;
+  }
   if (draggingSlider && !state.brushActive) updateSliderFromEvent(e.clientX);
 });
 window.addEventListener("mouseup", () => {
+  if (isPanning) {
+    isPanning = false;
+    viewerStage.style.cursor = "";
+    applyTransform();
+  }
   draggingSlider = false;
 });
 
 compareContainer.addEventListener("touchstart", (e) => {
+  if (state.panMode) {
+    isPanning = true;
+    if (e.touches[0]) {
+      panStartX = e.touches[0].clientX - state.panX;
+      panStartY = e.touches[0].clientY - state.panY;
+    }
+    return;
+  }
   if (state.brushActive) return;
   draggingSlider = true;
   if (e.touches[0]) updateSliderFromEvent(e.touches[0].clientX);
 });
 window.addEventListener("touchmove", (e) => {
+  if (isPanning && e.touches[0]) {
+    state.panX = e.touches[0].clientX - panStartX;
+    state.panY = e.touches[0].clientY - panStartY;
+    applyTransform();
+    return;
+  }
   if (draggingSlider && !state.brushActive && e.touches[0]) {
     updateSliderFromEvent(e.touches[0].clientX);
   }
 });
 window.addEventListener("touchend", () => {
+  isPanning = false;
   draggingSlider = false;
 });
 
@@ -617,6 +773,7 @@ function exitBrushMode() {
   lastBrushPt = null;
   brushToolbar.classList.add("hidden");
   brushCanvas.classList.add("hidden");
+  brushCursor.classList.add("hidden");
   ghostOriginal.classList.add("hidden");
   beforeLayer.classList.remove("hidden");
   compareDivider.classList.remove("hidden");
@@ -637,11 +794,140 @@ function getCanvasPoint(clientX, clientY) {
   };
 }
 
+function paintSmartBrushCircle(cx, cy, radius) {
+  if (!brushOriginalCanvas) return;
+  const ctx = brushCanvas.getContext("2d");
+  const origCtx = brushOriginalCanvas.getContext("2d");
+
+  const x0 = Math.max(0, Math.floor(cx - radius));
+  const y0 = Math.max(0, Math.floor(cy - radius));
+  const x1 = Math.min(brushCanvas.width, Math.ceil(cx + radius));
+  const y1 = Math.min(brushCanvas.height, Math.ceil(cy + radius));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+
+  const origData = origCtx.getImageData(x0, y0, w, h);
+  const dstData = ctx.getImageData(x0, y0, w, h);
+
+  // Sample target color at brush center (3x3 average)
+  const scx = Math.min(w - 1, Math.max(0, Math.round(cx - x0)));
+  const scy = Math.min(h - 1, Math.max(0, Math.round(cy - y0)));
+  let r0 = 0, g0 = 0, b0 = 0, cnt = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const sx = scx + dx;
+      const sy = scy + dy;
+      if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
+        const idx = (sy * w + sx) * 4;
+        r0 += origData.data[idx];
+        g0 += origData.data[idx + 1];
+        b0 += origData.data[idx + 2];
+        cnt++;
+      }
+    }
+  }
+  r0 /= cnt;
+  g0 /= cnt;
+  b0 /= cnt;
+
+  // Connected edge-stopping BFS from brush center within radius
+  const r2 = radius * radius;
+  const colorThreshold = 90;
+  const edgeThreshold = 48;
+  const isKeep = state.brushMode === "keep";
+
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const startPos = scy * w + scx;
+  visited[startPos] = 1;
+  queue[tail++] = startPos;
+
+  const dirs = [-1, 1, -w, w];
+
+  while (head < tail) {
+    const pos = queue[head++];
+    const px = pos % w;
+    const py = (pos - px) / w;
+    const idx = pos * 4;
+
+    const pr = origData.data[idx];
+    const pg = origData.data[idx + 1];
+    const pb = origData.data[idx + 2];
+
+    const distStart = Math.abs(pr - r0) + Math.abs(pg - g0) + Math.abs(pb - b0);
+    // Soft feathering near color threshold or circle boundary
+    const dxCenter = x0 + px - cx;
+    const dyCenter = y0 + py - cy;
+    const distNorm = Math.sqrt(dxCenter * dxCenter + dyCenter * dyCenter) / Math.max(1, radius);
+    const colorFactor = Math.max(0, Math.min(1, (colorThreshold - distStart) / (colorThreshold * 0.3)));
+    const radialFactor = Math.max(0, Math.min(1, (1 - distNorm) / 0.15));
+    const weight = Math.min(colorFactor, radialFactor);
+
+    if (weight > 0) {
+      if (isKeep) {
+        const targetAlpha = Math.round(255 * weight);
+        if (targetAlpha > dstData.data[idx + 3]) {
+          dstData.data[idx] = pr;
+          dstData.data[idx + 1] = pg;
+          dstData.data[idx + 2] = pb;
+          dstData.data[idx + 3] = targetAlpha;
+        }
+      } else {
+        const eraseAlpha = Math.round(255 * (1 - weight));
+        if (eraseAlpha < dstData.data[idx + 3]) {
+          dstData.data[idx + 3] = eraseAlpha;
+        }
+      }
+    }
+
+    for (let d = 0; d < 4; d++) {
+      const npos = pos + dirs[d];
+      if (npos < 0 || npos >= w * h || visited[npos]) continue;
+      const nx = npos % w;
+      if (Math.abs(nx - px) > 1) continue; // prevent row wrap
+
+      const ny = (npos - nx) / w;
+      const ndx = x0 + nx - cx;
+      const ndy = y0 + ny - cy;
+      if (ndx * ndx + ndy * ndy > r2) continue;
+
+      const nidx = npos * 4;
+      const nr = origData.data[nidx];
+      const ng = origData.data[nidx + 1];
+      const nb = origData.data[nidx + 2];
+
+      const nDistStart = Math.abs(nr - r0) + Math.abs(ng - g0) + Math.abs(nb - b0);
+      const nDistStep = Math.abs(nr - pr) + Math.abs(ng - pg) + Math.abs(nb - pb);
+
+      if (nDistStart <= colorThreshold && nDistStep <= edgeThreshold) {
+        visited[npos] = 1;
+        queue[tail++] = npos;
+      }
+    }
+  }
+
+  ctx.putImageData(dstData, x0, y0);
+}
+
 function paintBrushSegment(p1, p2) {
   const ctx = brushCanvas.getContext("2d");
   const radius = (state.brushSize * p2.scale) / 2;
   const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
   const steps = Math.max(1, Math.ceil(dist / Math.max(2, radius * 0.25)));
+
+  if (smartBrushCheck.checked) {
+    for (let s = 0; s <= steps; s++) {
+      const tNorm = s / steps;
+      const cx = p1.x + (p2.x - p1.x) * tNorm;
+      const cy = p1.y + (p2.y - p1.y) * tNorm;
+      paintSmartBrushCircle(cx, cy, radius);
+    }
+    return;
+  }
 
   if (state.brushMode === "keep" && brushOriginalCanvas) {
     ctx.save();
@@ -689,6 +975,7 @@ async function commitBrushChanges() {
 }
 
 function startBrushStroke(clientX, clientY) {
+  if (state.panMode || spaceHeld || isPanning) return;
   const active = state.items[state.activeIndex];
   if (!active || !state.brushActive) return;
   const ctx = brushCanvas.getContext("2d");
@@ -716,8 +1003,34 @@ function endBrushStroke() {
   commitBrushChanges();
 }
 
-brushCanvas.addEventListener("mousedown", (e) => startBrushStroke(e.clientX, e.clientY));
-window.addEventListener("mousemove", (e) => moveBrushStroke(e.clientX, e.clientY));
+function updateBrushCursor(clientX, clientY) {
+  if (!state.brushActive || state.panMode || spaceHeld || isPanning) {
+    brushCursor.classList.add("hidden");
+    return;
+  }
+  brushCursor.classList.remove("hidden");
+  brushCursor.classList.toggle("erase", state.brushMode === "erase");
+  brushCursor.style.left = `${clientX}px`;
+  brushCursor.style.top = `${clientY}px`;
+  brushCursor.style.width = `${state.brushSize}px`;
+  brushCursor.style.height = `${state.brushSize}px`;
+}
+
+brushCanvas.addEventListener("mousemove", (e) => {
+  updateBrushCursor(e.clientX, e.clientY);
+});
+brushCanvas.addEventListener("mouseleave", () => {
+  brushCursor.classList.add("hidden");
+});
+
+brushCanvas.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || state.panMode || spaceHeld) return;
+  startBrushStroke(e.clientX, e.clientY);
+});
+window.addEventListener("mousemove", (e) => {
+  if (isDrawingBrush) updateBrushCursor(e.clientX, e.clientY);
+  moveBrushStroke(e.clientX, e.clientY);
+});
 window.addEventListener("mouseup", endBrushStroke);
 
 brushCanvas.addEventListener("touchstart", (e) => {

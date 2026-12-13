@@ -183,6 +183,12 @@
           </div>
 
           <div class="download-controls">
+            <div class="zoom-controls">
+              <button type="button" id="zoomOutBtn" class="btn btn-ghost btn-sm" title="Zoom out" data-i18n-title="zoomOutTitle">−</button>
+              <button type="button" id="zoomResetBtn" class="btn btn-ghost btn-sm" title="Reset zoom (100%)" data-i18n-title="zoomResetTitle">100%</button>
+              <button type="button" id="zoomInBtn" class="btn btn-ghost btn-sm" title="Zoom in" data-i18n-title="zoomInTitle">+</button>
+              <button type="button" id="panModeBtn" class="btn btn-ghost btn-sm" title="Pan image (or right-click drag / Space+drag)" data-i18n-title="panModeTitle">✋</button>
+            </div>
             <button type="button" id="toggleBrushBtn" class="btn btn-ghost btn-sm" disabled data-i18n="brushToggleBtn">
               🖌️ Edit Mask
             </button>
@@ -206,6 +212,10 @@
             <span data-i18n="brushSizeLabel">Size:</span>
             <input type="range" id="brushSizeRange" min="5" max="150" value="35" />
             <code id="brushSizeVal">35px</code>
+          </label>
+          <label class="checkbox-row brush-smart-label" for="smartBrushCheck" title="Automatically snaps to similar colors/edges so imprecise strokes stay clean" data-i18n-title="smartBrushTitle">
+            <input type="checkbox" id="smartBrushCheck" checked />
+            <span data-i18n="smartBrushLabel">✨ Smart Snap</span>
           </label>
           <div class="brush-actions">
             <button type="button" id="brushUndoBtn" class="btn btn-ghost btn-sm" disabled data-i18n="brushUndoBtn">
@@ -254,6 +264,7 @@
             <p id="processingText">Processing image...</p>
           </div>
         </div>
+        <div id="brushCursor" class="brush-cursor hidden" aria-hidden="true"></div>
       </section>
     </main>
   </div>
