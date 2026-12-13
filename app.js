@@ -4,8 +4,8 @@ let _JSZipClass = null;
 async function getRemoveBackgroundFn() {
   if (_removeBackgroundFn) return _removeBackgroundFn;
   const urls = [
-    "https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm",
-    "https://esm.sh/@imgly/background-removal@1.5.5",
+    "https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm",
+    "https://esm.sh/@imgly/background-removal@1.7.0",
   ];
   let lastErr = null;
   for (const url of urls) {
@@ -20,7 +20,7 @@ async function getRemoveBackgroundFn() {
     }
   }
   throw new Error(
-    `Nepodařilo se načíst lokální AI knihovnu z CDN (${lastErr?.message || "network error"}).`
+    `Failed to load local AI library from CDN (${lastErr?.message || "network error"}).`
   );
 }
 
@@ -827,8 +827,16 @@ function extractDataUriFromChat(data) {
 }
 
 async function processLocalBrowser(file, modelName, statusPrefix) {
+  if (window.location.protocol === "file:") {
+    throw new Error(
+      state.lang === "cs"
+        ? "Nelze spustit z file://. Otevřete přes GitHub Pages nebo lokální HTTP server (např. python -m http.server 8000)."
+        : "Cannot run WASM from file://. Open via GitHub Pages or a local HTTP server (e.g. python -m http.server 8000)."
+    );
+  }
   const removeBackground = await getRemoveBackgroundFn();
   return removeBackground(file, {
+    publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
     model: modelName,
     output: { format: "image/png" },
     progress: (key, current, total) => {
