@@ -1,6 +1,10 @@
 # Picture Background Remover
 
-A serverless web application for removing or replacing image backgrounds directly in your browser—ready for **GitHub Pages**, with an **EN / CZ** language switcher.
+A serverless web application for removing or replacing image backgrounds directly in your browser—with an **EN / CZ** language switcher, interactive **Before / After** slider, and **Smart Snap** mask brush editor.
+
+🌐 **Live Web App (GitHub Pages):** https://fpetru104.github.io/Picture-Background-Remover/
+
+You can use it directly in your browser without installing anything.
 
 ## Features
 
@@ -26,7 +30,9 @@ The `app/` directory also contains an optional Python + FastAPI + `rembg` backen
 
 ## Česky (Czech)
 
-Statická webová aplikace pro odstranění pozadí z obrázků přímo v prohlížeči (připraveno pro GitHub Pages) s přepínačem jazyka **EN / CZ** v horní liště.
+Statická webová aplikace pro odstranění pozadí z obrázků přímo v prohlížeči s přepínačem jazyka **EN / CZ** v horní liště.
+
+🌐 **Spustit online (GitHub Pages):** https://fpetru104.github.io/Picture-Background-Remover/
 
 - **Režim A (Lokální / Zdarma):** Běží čistě v prohlížeči přes `@imgly/background-removal` (WASM/WebGPU), obrázky se nikam neodesílají.
 - **Režim B (OpenRouter API):** Zadání vlastního API klíče přímo na stránce (ukládá se pouze do `localStorage`), volitelný prompt a automatické zprůhlednění pozadí.
