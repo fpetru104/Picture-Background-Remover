@@ -183,9 +183,36 @@
           </div>
 
           <div class="download-controls">
+            <button type="button" id="toggleBrushBtn" class="btn btn-ghost btn-sm" disabled data-i18n="brushToggleBtn">
+              🖌️ Edit Mask
+            </button>
             <span id="activeMeta" class="meta-badge"></span>
             <button type="button" id="downloadSingleBtn" class="btn btn-primary btn-sm" disabled data-i18n="downloadPngBtn">
               Download PNG
+            </button>
+          </div>
+        </div>
+
+        <div class="brush-toolbar hidden" id="brushToolbar">
+          <div class="brush-modes">
+            <button type="button" id="brushKeepBtn" class="bg-btn active" data-i18n="brushKeepBtn">
+              + Keep (Restore)
+            </button>
+            <button type="button" id="brushEraseBtn" class="bg-btn" data-i18n="brushEraseBtn">
+              − Erase (Remove)
+            </button>
+          </div>
+          <label class="brush-size-label">
+            <span data-i18n="brushSizeLabel">Size:</span>
+            <input type="range" id="brushSizeRange" min="5" max="150" value="35" />
+            <code id="brushSizeVal">35px</code>
+          </label>
+          <div class="brush-actions">
+            <button type="button" id="brushUndoBtn" class="btn btn-ghost btn-sm" disabled data-i18n="brushUndoBtn">
+              ↶ Undo
+            </button>
+            <button type="button" id="brushDoneBtn" class="btn btn-secondary btn-sm" data-i18n="brushDoneBtn">
+              ✓ Done
             </button>
           </div>
         </div>
@@ -198,10 +225,16 @@
           </div>
 
           <div class="compare-container hidden" id="compareContainer">
+            <!-- Ghost original guide shown under transparent areas during Keep brush -->
+            <img id="ghostOriginal" class="ghost-original hidden" alt="" draggable="false" />
+
             <!-- After (Result) layer -->
             <div class="compare-layer after-layer" id="afterLayer">
               <img id="afterImage" alt="Background removed result" draggable="false" />
             </div>
+
+            <!-- Interactive Brush Canvas (visible in Edit Mask mode) -->
+            <canvas id="brushCanvas" class="brush-canvas hidden"></canvas>
 
             <!-- Before (Original) layer clipped from the right -->
             <div class="compare-layer before-layer" id="beforeLayer">

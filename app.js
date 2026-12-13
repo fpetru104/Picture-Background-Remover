@@ -111,6 +111,12 @@ const I18N = {
     errOpenRouter: "OpenRouter API error ({status}): {detail}",
     outSuffix: "-no-bg.png",
     zipFilename: "results-no-bg.zip",
+    brushToggleBtn: "🖌️ Edit Mask",
+    brushKeepBtn: "+ Keep (Restore)",
+    brushEraseBtn: "− Erase (Remove)",
+    brushSizeLabel: "Size:",
+    brushUndoBtn: "↶ Undo",
+    brushDoneBtn: "✓ Done",
   },
   cs: {
     pageTitle: "Odstraňovač pozadí | Prohlížečová verze + OpenRouter",
@@ -179,6 +185,12 @@ const I18N = {
     errOpenRouter: "OpenRouter API chyba ({status}): {detail}",
     outSuffix: "-bez-pozadi.png",
     zipFilename: "vysledky-bez-pozadi.zip",
+    brushToggleBtn: "🖌️ Upravit štětcem",
+    brushKeepBtn: "+ Přidat (Obnovit)",
+    brushEraseBtn: "− Odebrat (Smazat)",
+    brushSizeLabel: "Velikost:",
+    brushUndoBtn: "↶ Zpět",
+    brushDoneBtn: "✓ Hotovo",
   },
 };
 
@@ -187,6 +199,9 @@ const state = {
   mode: "local",
   bgColor: null,
   sliderPct: 50,
+  brushActive: false,
+  brushMode: "keep", // "keep" | "erase"
+  brushSize: 35,
   items: [],
   activeIndex: -1,
   isProcessing: false,
@@ -241,6 +256,18 @@ const bgWhiteBtn = document.getElementById("bgWhiteBtn");
 const bgBlackBtn = document.getElementById("bgBlackBtn");
 const customColorPicker = document.getElementById("customColorPicker");
 const customColorHex = document.getElementById("customColorHex");
+
+const toggleBrushBtn = document.getElementById("toggleBrushBtn");
+const brushToolbar = document.getElementById("brushToolbar");
+const brushKeepBtn = document.getElementById("brushKeepBtn");
+const brushEraseBtn = document.getElementById("brushEraseBtn");
+const brushSizeRange = document.getElementById("brushSizeRange");
+const brushSizeVal = document.getElementById("brushSizeVal");
+const brushUndoBtn = document.getElementById("brushUndoBtn");
+const brushDoneBtn = document.getElementById("brushDoneBtn");
+const brushCanvas = document.getElementById("brushCanvas");
+const ghostOriginal = document.getElementById("ghostOriginal");
+const compareTags = document.querySelectorAll(".compare-tag");
 
 function applyLanguage() {
   document.documentElement.lang = state.lang;
@@ -411,11 +438,14 @@ function updateButtons() {
   const hasItems = state.items.length > 0;
   const doneItems = state.items.filter((i) => i.status === "done");
   const active = state.items[state.activeIndex];
+  const canEdit = Boolean(active && active.status === "done" && !state.isProcessing);
 
   processAllBtn.disabled = !hasItems || state.isProcessing;
   clearQueueBtn.disabled = !hasItems || state.isProcessing;
   downloadZipBtn.disabled = doneItems.length === 0 || state.isProcessing;
-  downloadSingleBtn.disabled = !(active && active.status === "done");
+  downloadSingleBtn.disabled = !canEdit;
+  toggleBrushBtn.disabled = !canEdit;
+  brushUndoBtn.disabled = !(active && active.undoStack && active.undoStack.length > 0);
 }
 
 function renderQueue() {
@@ -462,6 +492,7 @@ function renderQueue() {
     li.appendChild(info);
 
     li.addEventListener("click", () => {
+      if (state.brushActive) exitBrushMode();
       state.activeIndex = idx;
       renderQueue();
       renderPreview();
@@ -514,25 +545,223 @@ function updateSliderFromEvent(clientX) {
 }
 
 compareContainer.addEventListener("mousedown", (e) => {
+  if (state.brushActive) return;
   draggingSlider = true;
   updateSliderFromEvent(e.clientX);
 });
 window.addEventListener("mousemove", (e) => {
-  if (draggingSlider) updateSliderFromEvent(e.clientX);
+  if (draggingSlider && !state.brushActive) updateSliderFromEvent(e.clientX);
 });
 window.addEventListener("mouseup", () => {
   draggingSlider = false;
 });
 
 compareContainer.addEventListener("touchstart", (e) => {
+  if (state.brushActive) return;
   draggingSlider = true;
   if (e.touches[0]) updateSliderFromEvent(e.touches[0].clientX);
 });
 window.addEventListener("touchmove", (e) => {
-  if (draggingSlider && e.touches[0]) updateSliderFromEvent(e.touches[0].clientX);
+  if (draggingSlider && !state.brushActive && e.touches[0]) {
+    updateSliderFromEvent(e.touches[0].clientX);
+  }
 });
 window.addEventListener("touchend", () => {
   draggingSlider = false;
+});
+
+// Interactive Brush Mask Editor
+let brushOriginalCanvas = null;
+let isDrawingBrush = false;
+let lastBrushPt = null;
+
+async function enterBrushMode() {
+  const active = state.items[state.activeIndex];
+  if (!active || active.status !== "done" || !active.resultBlob) return;
+
+  state.brushActive = true;
+  brushToolbar.classList.remove("hidden");
+  brushCanvas.classList.remove("hidden");
+  beforeLayer.classList.add("hidden");
+  compareDivider.classList.add("hidden");
+  compareTags.forEach((tag) => tag.classList.add("hidden"));
+  compareContainer.style.cursor = "crosshair";
+
+  // Load original image into offscreen canvas at full resolution
+  const origBmp = await createImageBitmap(active.file);
+  brushOriginalCanvas = document.createElement("canvas");
+  brushOriginalCanvas.width = origBmp.width;
+  brushOriginalCanvas.height = origBmp.height;
+  brushOriginalCanvas.getContext("2d").drawImage(origBmp, 0, 0);
+  origBmp.close();
+
+  // Load current result into brushCanvas at full resolution
+  const resBmp = await createImageBitmap(active.resultBlob);
+  brushCanvas.width = resBmp.width;
+  brushCanvas.height = resBmp.height;
+  const ctx = brushCanvas.getContext("2d");
+  ctx.clearRect(0, 0, brushCanvas.width, brushCanvas.height);
+  ctx.drawImage(resBmp, 0, 0);
+  resBmp.close();
+
+  if (!active.undoStack) active.undoStack = [];
+  ghostOriginal.src = active.originalUrl;
+  ghostOriginal.classList.toggle("hidden", state.brushMode !== "keep");
+  afterImage.style.opacity = "0";
+  updateButtons();
+}
+
+function exitBrushMode() {
+  state.brushActive = false;
+  isDrawingBrush = false;
+  lastBrushPt = null;
+  brushToolbar.classList.add("hidden");
+  brushCanvas.classList.add("hidden");
+  ghostOriginal.classList.add("hidden");
+  beforeLayer.classList.remove("hidden");
+  compareDivider.classList.remove("hidden");
+  compareTags.forEach((tag) => tag.classList.remove("hidden"));
+  compareContainer.style.cursor = "ew-resize";
+  afterImage.style.opacity = "1";
+  updateButtons();
+}
+
+function getCanvasPoint(clientX, clientY) {
+  const rect = brushCanvas.getBoundingClientRect();
+  const scaleX = brushCanvas.width / rect.width;
+  const scaleY = brushCanvas.height / rect.height;
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY,
+    scale: Math.max(scaleX, scaleY),
+  };
+}
+
+function paintBrushSegment(p1, p2) {
+  const ctx = brushCanvas.getContext("2d");
+  const radius = (state.brushSize * p2.scale) / 2;
+  const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  const steps = Math.max(1, Math.ceil(dist / Math.max(2, radius * 0.25)));
+
+  if (state.brushMode === "keep" && brushOriginalCanvas) {
+    ctx.save();
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const cx = p1.x + (p2.x - p1.x) * t;
+      const cy = p1.y + (p2.y - p1.y) * t;
+      ctx.moveTo(cx + radius, cy);
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    }
+    ctx.clip();
+    ctx.drawImage(brushOriginalCanvas, 0, 0, brushCanvas.width, brushCanvas.height);
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const cx = p1.x + (p2.x - p1.x) * t;
+      const cy = p1.y + (p2.y - p1.y) * t;
+      ctx.moveTo(cx + radius, cy);
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+async function commitBrushChanges() {
+  const active = state.items[state.activeIndex];
+  if (!active) return;
+  const newBlob = await new Promise((resolve) =>
+    brushCanvas.toBlob(resolve, "image/png")
+  );
+  if (!newBlob) return;
+  if (active.resultUrl) URL.revokeObjectURL(active.resultUrl);
+  active.resultBlob = newBlob;
+  active.resultUrl = URL.createObjectURL(newBlob);
+  afterImage.src = active.resultUrl;
+  renderQueue();
+  updateButtons();
+}
+
+function startBrushStroke(clientX, clientY) {
+  const active = state.items[state.activeIndex];
+  if (!active || !state.brushActive) return;
+  const ctx = brushCanvas.getContext("2d");
+  if (!active.undoStack) active.undoStack = [];
+  active.undoStack.push(ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height));
+  if (active.undoStack.length > 20) active.undoStack.shift();
+
+  isDrawingBrush = true;
+  const pt = getCanvasPoint(clientX, clientY);
+  lastBrushPt = pt;
+  paintBrushSegment(pt, pt);
+}
+
+function moveBrushStroke(clientX, clientY) {
+  if (!isDrawingBrush || !state.brushActive || !lastBrushPt) return;
+  const pt = getCanvasPoint(clientX, clientY);
+  paintBrushSegment(lastBrushPt, pt);
+  lastBrushPt = pt;
+}
+
+function endBrushStroke() {
+  if (!isDrawingBrush) return;
+  isDrawingBrush = false;
+  lastBrushPt = null;
+  commitBrushChanges();
+}
+
+brushCanvas.addEventListener("mousedown", (e) => startBrushStroke(e.clientX, e.clientY));
+window.addEventListener("mousemove", (e) => moveBrushStroke(e.clientX, e.clientY));
+window.addEventListener("mouseup", endBrushStroke);
+
+brushCanvas.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  if (e.touches[0]) startBrushStroke(e.touches[0].clientX, e.touches[0].clientY);
+});
+window.addEventListener("touchmove", (e) => {
+  if (isDrawingBrush && e.touches[0]) {
+    moveBrushStroke(e.touches[0].clientX, e.touches[0].clientY);
+  }
+});
+window.addEventListener("touchend", endBrushStroke);
+
+toggleBrushBtn.addEventListener("click", () => {
+  if (state.brushActive) exitBrushMode();
+  else enterBrushMode();
+});
+brushDoneBtn.addEventListener("click", exitBrushMode);
+
+brushKeepBtn.addEventListener("click", () => {
+  state.brushMode = "keep";
+  brushKeepBtn.classList.add("active");
+  brushEraseBtn.classList.remove("active");
+  if (state.brushActive) ghostOriginal.classList.remove("hidden");
+});
+
+brushEraseBtn.addEventListener("click", () => {
+  state.brushMode = "erase";
+  brushEraseBtn.classList.add("active");
+  brushKeepBtn.classList.remove("active");
+  ghostOriginal.classList.add("hidden");
+});
+
+brushSizeRange.addEventListener("input", () => {
+  state.brushSize = Number(brushSizeRange.value);
+  brushSizeVal.textContent = `${state.brushSize}px`;
+});
+
+brushUndoBtn.addEventListener("click", () => {
+  const active = state.items[state.activeIndex];
+  if (!active || !active.undoStack || !active.undoStack.length) return;
+  const imgData = active.undoStack.pop();
+  brushCanvas.getContext("2d").putImageData(imgData, 0, 0);
+  commitBrushChanges();
 });
 
 function selectBgButton(activeBtn, colorOrNull) {
