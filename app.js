@@ -126,6 +126,9 @@ const I18N = {
     brushToggleBtn: "🖌️ Edit Mask",
     brushKeepBtn: "+ Keep (Restore)",
     brushEraseBtn: "− Erase (Remove)",
+    brushLassoBtn: "⭕ Lasso (AI Add)",
+    brushLassoTitle: "Circle a missing object and let AI detect its edges",
+    lassoProcessing: "AI is detecting edges of circled object...",
     brushSizeLabel: "Size:",
     brushSizeTitle: "Brush size (shortcuts: [ and ])",
     smartBrushLabel: "✨ Smart Snap",
@@ -230,6 +233,9 @@ const I18N = {
     brushToggleBtn: "🖌️ Upravit štětcem",
     brushKeepBtn: "+ Přidat (Obnovit)",
     brushEraseBtn: "− Odebrat (Smazat)",
+    brushLassoBtn: "⭕ Obkroužit (AI)",
+    brushLassoTitle: "Obkroužejte chybějící objekt a AI sama rozpozná jeho hrany",
+    lassoProcessing: "AI rozpoznává hrany obkrouženého objektu...",
     brushSizeLabel: "Velikost:",
     brushSizeTitle: "Velikost štětce (zkratky: [ a ] nebo klávesy vedle P)",
     smartBrushLabel: "✨ Chytrý štětec",
@@ -339,6 +345,7 @@ const toggleBrushBtn = document.getElementById("toggleBrushBtn");
 const brushToolbar = document.getElementById("brushToolbar");
 const brushKeepBtn = document.getElementById("brushKeepBtn");
 const brushEraseBtn = document.getElementById("brushEraseBtn");
+const brushLassoBtn = document.getElementById("brushLassoBtn");
 const brushSizeRange = document.getElementById("brushSizeRange");
 const brushSizeVal = document.getElementById("brushSizeVal");
 const smartBrushCheck = document.getElementById("smartBrushCheck");
@@ -889,6 +896,8 @@ window.addEventListener("touchend", () => {
 let brushOriginalCanvas = null;
 let isDrawingBrush = false;
 let lastBrushPt = null;
+let lassoPoints = [];
+let lassoSnapshot = null;
 
 async function enterBrushMode() {
   const active = state.items[state.activeIndex];
@@ -921,7 +930,7 @@ async function enterBrushMode() {
 
   if (!active.undoStack) active.undoStack = [];
   ghostOriginal.src = active.originalUrl;
-  ghostOriginal.classList.toggle("hidden", state.brushMode !== "keep");
+  ghostOriginal.classList.toggle("hidden", state.brushMode === "erase");
   afterImage.style.opacity = "0";
   updateButtons();
 }
@@ -1134,36 +1143,181 @@ async function commitBrushChanges() {
 }
 
 function startBrushStroke(clientX, clientY) {
-  if (state.panMode || spaceHeld || isPanning) return;
+  if (state.panMode || spaceHeld || isPanning || state.isProcessing) return;
   const active = state.items[state.activeIndex];
   if (!active || !state.brushActive) return;
   const ctx = brushCanvas.getContext("2d");
   if (!active.undoStack) active.undoStack = [];
-  active.undoStack.push(ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height));
+  const snap = ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height);
+  active.undoStack.push(snap);
   if (active.undoStack.length > 20) active.undoStack.shift();
 
   isDrawingBrush = true;
   const pt = getCanvasPoint(clientX, clientY);
   lastBrushPt = pt;
+
+  if (state.brushMode === "lasso") {
+    lassoSnapshot = snap;
+    lassoPoints = [pt];
+    return;
+  }
+
   paintBrushSegment(pt, pt);
 }
 
 function moveBrushStroke(clientX, clientY) {
   if (!isDrawingBrush || !state.brushActive || !lastBrushPt) return;
   const pt = getCanvasPoint(clientX, clientY);
+
+  if (state.brushMode === "lasso") {
+    lassoPoints.push(pt);
+    const ctx = brushCanvas.getContext("2d");
+    ctx.save();
+    ctx.strokeStyle = "#3b82f6";
+    ctx.lineWidth = Math.max(2, 3 * pt.scale);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(lastBrushPt.x, lastBrushPt.y);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    ctx.restore();
+    lastBrushPt = pt;
+    return;
+  }
+
   paintBrushSegment(lastBrushPt, pt);
   lastBrushPt = pt;
+}
+
+async function applyAiLassoSelection(points) {
+  const active = state.items[state.activeIndex];
+  if (!active || !brushOriginalCanvas || points.length < 3) return;
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+
+  const rawW = maxX - minX;
+  const rawH = maxY - minY;
+  if (rawW < 15 || rawH < 15) {
+    if (active.undoStack?.length) active.undoStack.pop();
+    updateButtons();
+    return;
+  }
+
+  // Add ~20% context padding around the circled object so AI sees background edges
+  const padX = Math.max(24, Math.round(rawW * 0.2));
+  const padY = Math.max(24, Math.round(rawH * 0.2));
+  const bx = Math.max(0, Math.floor(minX - padX));
+  const by = Math.max(0, Math.floor(minY - padY));
+  const bx2 = Math.min(brushCanvas.width, Math.ceil(maxX + padX));
+  const by2 = Math.min(brushCanvas.height, Math.ceil(maxY + padY));
+  const bw = bx2 - bx;
+  const bh = by2 - by;
+
+  state.isProcessing = true;
+  updateButtons();
+  processingText.textContent = t("lassoProcessing");
+  processingOverlay.classList.remove("hidden");
+
+  try {
+    const cropCanvas = document.createElement("canvas");
+    cropCanvas.width = bw;
+    cropCanvas.height = bh;
+    cropCanvas.getContext("2d").drawImage(
+      brushOriginalCanvas,
+      bx, by, bw, bh,
+      0, 0, bw, bh
+    );
+    const cropBlob = await new Promise((res) => cropCanvas.toBlob(res, "image/png"));
+
+    const removeBackground = await getRemoveBackgroundFn();
+    const aiBlob = await removeBackground(cropBlob, {
+      publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
+      model: localModelSelect.value || "isnet_quint8",
+      output: { format: "image/png" },
+    });
+
+    const aiBmp = await createImageBitmap(aiBlob);
+    const aiCanvas = document.createElement("canvas");
+    aiCanvas.width = bw;
+    aiCanvas.height = bh;
+    aiCanvas.getContext("2d").drawImage(aiBmp, 0, 0, bw, bh);
+    aiBmp.close();
+
+    // Build lasso polygon mask (expanded slightly so imprecise circling still captures full edges)
+    const polyCanvas = document.createElement("canvas");
+    polyCanvas.width = bw;
+    polyCanvas.height = bh;
+    const pCtx = polyCanvas.getContext("2d");
+    pCtx.fillStyle = "#fff";
+    pCtx.strokeStyle = "#fff";
+    pCtx.lineWidth = Math.max(16, Math.round(Math.min(bw, bh) * 0.08));
+    pCtx.lineJoin = "round";
+    pCtx.beginPath();
+    pCtx.moveTo(points[0].x - bx, points[0].y - by);
+    for (let i = 1; i < points.length; i++) {
+      pCtx.lineTo(points[i].x - bx, points[i].y - by);
+    }
+    pCtx.closePath();
+    pCtx.fill();
+    pCtx.stroke();
+
+    const polyData = pCtx.getImageData(0, 0, bw, bh).data;
+    const aiData = aiCanvas.getContext("2d").getImageData(0, 0, bw, bh).data;
+    const origData = brushOriginalCanvas.getContext("2d").getImageData(bx, by, bw, bh).data;
+    const bCtx = brushCanvas.getContext("2d");
+    const dstImg = bCtx.getImageData(bx, by, bw, bh);
+    const dstData = dstImg.data;
+
+    for (let i = 0; i < dstData.length; i += 4) {
+      if (polyData[i + 3] === 0) continue;
+      const aiAlpha = aiData[i + 3];
+      if (aiAlpha > dstData[i + 3]) {
+        dstData[i] = origData[i];
+        dstData[i + 1] = origData[i + 1];
+        dstData[i + 2] = origData[i + 2];
+        dstData[i + 3] = aiAlpha;
+      }
+    }
+
+    bCtx.putImageData(dstImg, bx, by);
+    await commitBrushChanges();
+  } catch (err) {
+    alert(err instanceof Error ? err.message : String(err));
+  } finally {
+    processingOverlay.classList.add("hidden");
+    state.isProcessing = false;
+    updateButtons();
+  }
 }
 
 function endBrushStroke() {
   if (!isDrawingBrush) return;
   isDrawingBrush = false;
   lastBrushPt = null;
+
+  if (state.brushMode === "lasso") {
+    const pts = lassoPoints;
+    lassoPoints = [];
+    if (lassoSnapshot) {
+      brushCanvas.getContext("2d").putImageData(lassoSnapshot, 0, 0);
+      lassoSnapshot = null;
+    }
+    applyAiLassoSelection(pts);
+    return;
+  }
+
   commitBrushChanges();
 }
 
 function updateBrushCursor(clientX, clientY) {
-  if (!state.brushActive || state.panMode || spaceHeld || isPanning) {
+  if (!state.brushActive || state.panMode || spaceHeld || isPanning || state.brushMode === "lasso") {
     brushCursor.classList.add("hidden");
     return;
   }
@@ -1213,6 +1367,7 @@ brushKeepBtn.addEventListener("click", () => {
   state.brushMode = "keep";
   brushKeepBtn.classList.add("active");
   brushEraseBtn.classList.remove("active");
+  brushLassoBtn.classList.remove("active");
   if (state.brushActive) ghostOriginal.classList.remove("hidden");
 });
 
@@ -1220,7 +1375,17 @@ brushEraseBtn.addEventListener("click", () => {
   state.brushMode = "erase";
   brushEraseBtn.classList.add("active");
   brushKeepBtn.classList.remove("active");
+  brushLassoBtn.classList.remove("active");
   ghostOriginal.classList.add("hidden");
+});
+
+brushLassoBtn.addEventListener("click", () => {
+  state.brushMode = "lasso";
+  brushLassoBtn.classList.add("active");
+  brushKeepBtn.classList.remove("active");
+  brushEraseBtn.classList.remove("active");
+  brushCursor.classList.add("hidden");
+  if (state.brushActive) ghostOriginal.classList.remove("hidden");
 });
 
 function setBrushSize(nextSize) {
