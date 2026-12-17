@@ -1210,9 +1210,9 @@ async function applyAiLassoSelection(points) {
     return;
   }
 
-  // Add ~20% context padding around the circled object so AI sees background edges
-  const padX = Math.max(24, Math.round(rawW * 0.2));
-  const padY = Math.max(24, Math.round(rawH * 0.2));
+  // Add ~35% context padding around the stroke/lasso so AI sees full object & background
+  const padX = Math.max(48, Math.round(rawW * 0.35));
+  const padY = Math.max(48, Math.round(rawH * 0.35));
   const bx = Math.max(0, Math.floor(minX - padX));
   const by = Math.max(0, Math.floor(minY - padY));
   const bx2 = Math.min(brushCanvas.width, Math.ceil(maxX + padX));
@@ -1250,15 +1250,34 @@ async function applyAiLassoSelection(points) {
     aiCanvas.getContext("2d").drawImage(aiBmp, 0, 0, bw, bh);
     aiBmp.close();
 
-    // Build lasso polygon mask (expanded slightly so imprecise circling still captures full edges)
+    const aiData = aiCanvas.getContext("2d").getImageData(0, 0, bw, bh).data;
+    const origData = brushOriginalCanvas.getContext("2d").getImageData(bx, by, bw, bh).data;
+    const bCtx = brushCanvas.getContext("2d");
+    const dstImg = bCtx.getImageData(bx, by, bw, bh);
+    const dstData = dstImg.data;
+
+    // Rasterize both the user's stroke (seeds) and filled polygon (for closed circles)
+    const seedCanvas = document.createElement("canvas");
+    seedCanvas.width = bw;
+    seedCanvas.height = bh;
+    const sCtx = seedCanvas.getContext("2d");
+    sCtx.strokeStyle = "#fff";
+    sCtx.lineWidth = Math.max(8, Math.round(Math.min(bw, bh) * 0.03));
+    sCtx.lineCap = "round";
+    sCtx.lineJoin = "round";
+    sCtx.beginPath();
+    sCtx.moveTo(points[0].x - bx, points[0].y - by);
+    for (let i = 1; i < points.length; i++) {
+      sCtx.lineTo(points[i].x - bx, points[i].y - by);
+    }
+    sCtx.stroke();
+    const seedData = sCtx.getImageData(0, 0, bw, bh).data;
+
     const polyCanvas = document.createElement("canvas");
     polyCanvas.width = bw;
     polyCanvas.height = bh;
     const pCtx = polyCanvas.getContext("2d");
     pCtx.fillStyle = "#fff";
-    pCtx.strokeStyle = "#fff";
-    pCtx.lineWidth = Math.max(16, Math.round(Math.min(bw, bh) * 0.08));
-    pCtx.lineJoin = "round";
     pCtx.beginPath();
     pCtx.moveTo(points[0].x - bx, points[0].y - by);
     for (let i = 1; i < points.length; i++) {
@@ -1266,23 +1285,128 @@ async function applyAiLassoSelection(points) {
     }
     pCtx.closePath();
     pCtx.fill();
-    pCtx.stroke();
-
     const polyData = pCtx.getImageData(0, 0, bw, bh).data;
-    const aiData = aiCanvas.getContext("2d").getImageData(0, 0, bw, bh).data;
-    const origData = brushOriginalCanvas.getContext("2d").getImageData(bx, by, bw, bh).data;
-    const bCtx = brushCanvas.getContext("2d");
-    const dstImg = bCtx.getImageData(bx, by, bw, bh);
-    const dstData = dstImg.data;
 
-    for (let i = 0; i < dstData.length; i += 4) {
-      if (polyData[i + 3] === 0) continue;
-      const aiAlpha = aiData[i + 3];
-      if (aiAlpha > dstData[i + 3]) {
-        dstData[i] = origData[i];
-        dstData[i + 1] = origData[i + 1];
-        dstData[i + 2] = origData[i + 2];
-        dstData[i + 3] = aiAlpha;
+    const diag = Math.hypot(rawW, rawH);
+    const endDist = Math.hypot(
+      points[0].x - points[points.length - 1].x,
+      points[0].y - points[points.length - 1].y
+    );
+    const isClosedLoop = endDist < diag * 0.45 && rawW > 20 && rawH > 20;
+
+    // Check AI coverage both under the stroke and inside the circled polygon
+    let seedPixels = 0, aiCoveredSeeds = 0;
+    let polyPixels = 0, aiInsidePoly = 0;
+    const totalPx = bw * bh;
+    for (let i = 0; i < totalPx; i++) {
+      const aiA = aiData[i * 4 + 3];
+      if (seedData[i * 4 + 3] > 0) {
+        seedPixels++;
+        if (aiA >= 50) aiCoveredSeeds++;
+      }
+      if (polyData[i * 4 + 3] > 0) {
+        polyPixels++;
+        if (aiA >= 50) aiInsidePoly++;
+      }
+    }
+
+    const maskOut = new Uint8Array(totalPx);
+    const useAiFromPoly = isClosedLoop && polyPixels > 0 && aiInsidePoly / polyPixels >= 0.08;
+    const useAiFromStroke = seedPixels > 0 && aiCoveredSeeds / seedPixels >= 0.2;
+
+    if (useAiFromPoly || useAiFromStroke) {
+      // Keep whole connected AI components touched by the stroke or inside the circled loop
+      const visited = new Uint8Array(totalPx);
+      const q = new Int32Array(totalPx);
+      let head = 0, tail = 0;
+      for (let i = 0; i < totalPx; i++) {
+        const isHit = useAiFromPoly ? polyData[i * 4 + 3] > 0 : seedData[i * 4 + 3] > 0;
+        if (isHit && aiData[i * 4 + 3] >= 25) {
+          visited[i] = 1;
+          q[tail++] = i;
+        }
+      }
+      const dirs = [-1, 1, -bw, bw];
+      while (head < tail) {
+        const p = q[head++];
+        maskOut[p] = aiData[p * 4 + 3];
+        const px = p % bw;
+        for (let d = 0; d < 4; d++) {
+          const np = p + dirs[d];
+          if (np < 0 || np >= totalPx || visited[np]) continue;
+          if (Math.abs((np % bw) - px) > 1) continue;
+          if (aiData[np * 4 + 3] >= 25) {
+            visited[np] = 1;
+            q[tail++] = np;
+          }
+        }
+      }
+    } else if (isClosedLoop && polyPixels > 0) {
+      // Closed loop where AI didn't detect anything: restore inside the circled area directly
+      for (let i = 0; i < totalPx; i++) {
+        if (polyData[i * 4 + 3] > 0) {
+          maskOut[i] = 255;
+        }
+      }
+    } else {
+      // Open scribble fallback: Seeded edge-aware region grow from stroke colors
+      const tol = Math.max(75, Number(smartToleranceRange?.value || 90));
+      const edgeTol = Math.round(tol * 0.55);
+      const visited = new Uint8Array(totalPx);
+      const q = new Int32Array(totalPx);
+      const seedR = new Uint8Array(totalPx);
+      const seedG = new Uint8Array(totalPx);
+      const seedB = new Uint8Array(totalPx);
+      let head = 0, tail = 0;
+
+      for (let i = 0; i < totalPx; i++) {
+        if (seedData[i * 4 + 3] > 0) {
+          const idx = i * 4;
+          visited[i] = 1;
+          maskOut[i] = 255;
+          seedR[i] = origData[idx];
+          seedG[i] = origData[idx + 1];
+          seedB[i] = origData[idx + 2];
+          q[tail++] = i;
+        }
+      }
+      const dirs = [-1, 1, -bw, bw];
+      while (head < tail) {
+        const p = q[head++];
+        const pidx = p * 4;
+        const pr = origData[pidx], pg = origData[pidx + 1], pb = origData[pidx + 2];
+        const sr = seedR[p], sg = seedG[p], sb = seedB[p];
+        const px = p % bw;
+
+        for (let d = 0; d < 4; d++) {
+          const np = p + dirs[d];
+          if (np < 0 || np >= totalPx || visited[np]) continue;
+          if (Math.abs((np % bw) - px) > 1) continue;
+          const nidx = np * 4;
+          const nr = origData[nidx], ng = origData[nidx + 1], nb = origData[nidx + 2];
+          const dSeed = Math.abs(nr - sr) + Math.abs(ng - sg) + Math.abs(nb - sb);
+          const dStep = Math.abs(nr - pr) + Math.abs(ng - pg) + Math.abs(nb - pb);
+          if (dSeed <= tol && dStep <= edgeTol) {
+            visited[np] = 1;
+            maskOut[np] = 255;
+            seedR[np] = sr;
+            seedG[np] = sg;
+            seedB[np] = sb;
+            q[tail++] = np;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < totalPx; i++) {
+      const a = maskOut[i];
+      if (a === 0) continue;
+      const idx = i * 4;
+      if (a > dstData[idx + 3]) {
+        dstData[idx] = origData[idx];
+        dstData[idx + 1] = origData[idx + 1];
+        dstData[idx + 2] = origData[idx + 2];
+        dstData[idx + 3] = a;
       }
     }
 
