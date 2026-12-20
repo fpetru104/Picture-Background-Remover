@@ -50,7 +50,8 @@ OPENROUTER_MODELS = [
 
 DEFAULT_OPENROUTER_PROMPT = (
     "Remove the background completely from this image, keeping the main subject "
-    "intact with crisp edges on a clean pure solid white background."
+    "intact with crisp edges on a clean pure solid white background, preserving "
+    "the exact framing, proportions, and position of the subject."
 )
 
 _SESSION_LOCK = threading.Lock()
@@ -254,5 +255,13 @@ async def remove_background_openrouter(
     w, h = out_img.size
     png_out = _encode_png(out_img)
     if auto_transparent:
-        return remove_background_local(png_out, model_name="isnet-general-use")
+        masked_bytes, _, _ = remove_background_local(png_out, model_name="isnet-general-use")
+        # Transfer alpha mask back onto the original full-resolution image
+        orig_rgba = img.convert("RGBA")
+        orig_w, orig_h = orig_rgba.size
+        mask_img = Image.open(io.BytesIO(masked_bytes)).convert("RGBA").getchannel("A")
+        if mask_img.size != (orig_w, orig_h):
+            mask_img = mask_img.resize((orig_w, orig_h), Image.Resampling.LANCZOS)
+        orig_rgba.putalpha(mask_img)
+        return _encode_png(orig_rgba), orig_w, orig_h
     return png_out, w, h

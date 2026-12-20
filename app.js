@@ -41,7 +41,7 @@ async function getJSZip() {
 }
 
 const DEFAULT_OPENROUTER_PROMPT =
-  "Remove the background completely from this image, keeping the main subject intact with crisp edges on a clean pure solid white background.";
+  "Remove the background completely from this image, keeping the main subject intact with crisp edges on a clean pure solid white background, preserving the exact framing, proportions, and position of the subject.";
 
 const I18N = {
   en: {
@@ -1904,6 +1904,27 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
   return blob;
 }
 
+async function applyMaskToOriginal(origFile, maskBlob) {
+  const origBmp = await createImageBitmap(origFile);
+  const maskBmp = await createImageBitmap(maskBlob);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = origBmp.width;
+  canvas.height = origBmp.height;
+  const ctx = canvas.getContext("2d");
+
+  ctx.drawImage(origBmp, 0, 0);
+  origBmp.close();
+
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(maskBmp, 0, 0, canvas.width, canvas.height);
+  maskBmp.close();
+
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
 async function processOpenRouterBrowser(
   file,
   modelName,
@@ -1988,7 +2009,8 @@ async function processOpenRouterBrowser(
 
   if (autoTransparent) {
     processingText.textContent = `${statusPrefix} • ${t("makingTransparent")}`;
-    outBlob = await processLocalBrowser(outBlob, "isnet_quint8", statusPrefix);
+    const maskBlob = await processLocalBrowser(outBlob, "isnet_quint8", statusPrefix);
+    outBlob = await applyMaskToOriginal(file, maskBlob);
   }
 
   return outBlob;
