@@ -1483,7 +1483,7 @@ async function applyAiLassoSelection(points, isRemove = false) {
       if (isRemove) {
         dstData[idx + 3] = Math.max(0, dstData[idx + 3] - a);
       } else {
-        const finalA = noGhostCheck?.checked ? (a >= 95 ? 255 : a <= 35 ? 0 : Math.round(((a - 35) / 60) * 255)) : a;
+        const finalA = noGhostCheck?.checked ? (a >= 65 ? 255 : a <= 20 ? 0 : Math.round(((a - 20) / 45) * 255)) : a;
         if (finalA > dstData[idx + 3]) {
           dstData[idx] = origData[idx];
           dstData[idx + 1] = origData[idx + 1];
@@ -1880,6 +1880,29 @@ async function transformActiveImage(mode) {
   updateButtons();
 }
 
+noGhostCheck.addEventListener("change", async () => {
+  if (!noGhostCheck.checked) return;
+  const active = state.items[state.activeIndex];
+  if (!active || active.status !== "done" || !active.resultBlob || state.isProcessing) return;
+
+  const hardened = await hardenAlphaMask(active.resultBlob);
+  if (active.resultUrl) URL.revokeObjectURL(active.resultUrl);
+  active.resultBlob = hardened;
+  active.resultUrl = URL.createObjectURL(hardened);
+  if (state.brushActive) {
+    const bmp = await createImageBitmap(hardened);
+    const ctx = brushCanvas.getContext("2d");
+    if (!active.undoStack) active.undoStack = [];
+    active.undoStack.push(ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height));
+    ctx.clearRect(0, 0, brushCanvas.width, brushCanvas.height);
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close();
+  }
+  renderQueue();
+  renderPreview();
+  updateButtons();
+});
+
 invertColorsBtn.addEventListener("click", () => transformActiveImage("invert"));
 grayscaleBtn.addEventListener("click", () => transformActiveImage("grayscale"));
 flipHBtn.addEventListener("click", () => transformActiveImage("flipH"));
@@ -1960,8 +1983,8 @@ async function hardenAlphaMask(blob) {
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = imgData.data;
   // Eliminate semi-transparent ghosting while keeping a narrow anti-aliased edge
-  const low = 45;
-  const high = 105;
+  const low = 20;
+  const high = 65;
   for (let i = 0; i < d.length; i += 4) {
     const a = d[i + 3];
     if (a <= low) {
