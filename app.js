@@ -133,6 +133,8 @@ const I18N = {
     brushLassoTitle: "Circle a missing object and let AI detect its edges",
     brushLassoRemoveBtn: "⭕− Lasso (AI Remove)",
     brushLassoRemoveTitle: "Circle an unwanted object and let AI remove it cleanly",
+    applyLassoBtn: "✓ Apply Lasso",
+    clearLassoBtn: "✕ Clear Lasso",
     lassoProcessing: "AI is detecting edges of circled object...",
     brushSizeLabel: "Size:",
     brushSizeTitle: "Brush size (shortcuts: [ and ])",
@@ -245,6 +247,8 @@ const I18N = {
     brushLassoTitle: "Obkroužejte chybějící objekt a AI sama rozpozná jeho hrany",
     brushLassoRemoveBtn: "⭕− Obkroužit (AI odebrat)",
     brushLassoRemoveTitle: "Obkroužejte nechtěný objekt a AI ho čistě odstraní",
+    applyLassoBtn: "✓ Aplikovat laso",
+    clearLassoBtn: "✕ Zrušit laso",
     lassoProcessing: "AI rozpoznává hrany obkrouženého objektu...",
     brushSizeLabel: "Velikost:",
     brushSizeTitle: "Velikost štětce (zkratky: [ a ] nebo klávesy vedle P)",
@@ -361,6 +365,8 @@ const brushKeepBtn = document.getElementById("brushKeepBtn");
 const brushEraseBtn = document.getElementById("brushEraseBtn");
 const brushLassoBtn = document.getElementById("brushLassoBtn");
 const brushLassoRemoveBtn = document.getElementById("brushLassoRemoveBtn");
+const applyLassoBtn = document.getElementById("applyLassoBtn");
+const clearLassoBtn = document.getElementById("clearLassoBtn");
 const brushSizeRange = document.getElementById("brushSizeRange");
 const brushSizeVal = document.getElementById("brushSizeVal");
 const smartBrushCheck = document.getElementById("smartBrushCheck");
@@ -618,6 +624,11 @@ function updateButtons() {
   preSelectBtn.disabled = !hasActive;
   preSelectBtn.classList.toggle("active", state.preSelectActive);
   clearPreSelectBtn.classList.toggle("hidden", !(active && active.preSelectPolygons?.length > 0));
+  const hasPendingLasso = pendingLassoStrokes.length > 0;
+  applyLassoBtn.classList.toggle("hidden", !hasPendingLasso);
+  clearLassoBtn.classList.toggle("hidden", !hasPendingLasso);
+  applyLassoBtn.disabled = state.isProcessing;
+  clearLassoBtn.disabled = state.isProcessing;
   invertColorsBtn.disabled = !hasActive;
   grayscaleBtn.disabled = !hasActive;
   flipHBtn.disabled = !hasActive;
@@ -918,6 +929,7 @@ let isDrawingBrush = false;
 let lastBrushPt = null;
 let lassoPoints = [];
 let lassoSnapshot = null;
+let pendingLassoStrokes = [];
 
 async function enterBrushMode() {
   const active = state.items[state.activeIndex];
@@ -957,6 +969,12 @@ async function enterBrushMode() {
 }
 
 function exitBrushMode() {
+  if (lassoSnapshot && pendingLassoStrokes.length > 0) {
+    brushCanvas.getContext("2d").putImageData(lassoSnapshot, 0, 0);
+  }
+  pendingLassoStrokes = [];
+  lassoSnapshot = null;
+  lassoPoints = [];
   state.brushActive = false;
   isDrawingBrush = false;
   lastBrushPt = null;
@@ -1163,25 +1181,69 @@ async function commitBrushChanges() {
   updateButtons();
 }
 
+function redrawPendingLassoOverlay(livePts = null, liveIsRemove = false) {
+  if (!lassoSnapshot) return;
+  const ctx = brushCanvas.getContext("2d");
+  ctx.putImageData(lassoSnapshot, 0, 0);
+
+  const scale = brushCanvas.width / Math.max(1, brushCanvas.getBoundingClientRect().width);
+  const strokes = [...pendingLassoStrokes];
+  if (livePts && livePts.length > 1) {
+    strokes.push({ points: livePts, isRemove: liveIsRemove });
+  }
+
+  for (const s of strokes) {
+    if (s.points.length < 2) continue;
+    ctx.save();
+    ctx.strokeStyle = s.isRemove ? "#f97316" : "#3b82f6";
+    ctx.fillStyle = s.isRemove ? "rgba(249, 115, 22, 0.22)" : "rgba(59, 130, 246, 0.22)";
+    ctx.lineWidth = Math.max(2, 3 * scale);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(s.points[0].x, s.points[0].y);
+    for (let i = 1; i < s.points.length; i++) {
+      ctx.lineTo(s.points[i].x, s.points[i].y);
+    }
+    if (s !== strokes[strokes.length - 1] || !livePts) {
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function startBrushStroke(clientX, clientY) {
   if (state.panMode || spaceHeld || isPanning || state.isProcessing) return;
   const active = state.items[state.activeIndex];
   if (!active || !state.brushActive) return;
   const ctx = brushCanvas.getContext("2d");
   if (!active.undoStack) active.undoStack = [];
-  const snap = ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height);
-  active.undoStack.push(snap);
-  if (active.undoStack.length > 20) active.undoStack.shift();
 
   isDrawingBrush = true;
   const pt = getCanvasPoint(clientX, clientY);
   lastBrushPt = pt;
 
   if (state.brushMode === "lasso" || state.brushMode === "lasso-remove") {
-    lassoSnapshot = snap;
+    if (!lassoSnapshot) {
+      lassoSnapshot = ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height);
+    }
     lassoPoints = [pt];
     return;
   }
+
+  // If switching back to normal brush while pending lasso strokes exist, clear overlay first
+  if (pendingLassoStrokes.length > 0 && lassoSnapshot) {
+    ctx.putImageData(lassoSnapshot, 0, 0);
+    pendingLassoStrokes = [];
+    lassoSnapshot = null;
+    updateButtons();
+  }
+
+  const snap = ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height);
+  active.undoStack.push(snap);
+  if (active.undoStack.length > 20) active.undoStack.shift();
 
   paintBrushSegment(pt, pt);
 }
@@ -1192,17 +1254,7 @@ function moveBrushStroke(clientX, clientY) {
 
   if (state.brushMode === "lasso" || state.brushMode === "lasso-remove") {
     lassoPoints.push(pt);
-    const ctx = brushCanvas.getContext("2d");
-    ctx.save();
-    ctx.strokeStyle = state.brushMode === "lasso-remove" ? "#f97316" : "#3b82f6";
-    ctx.lineWidth = Math.max(2, 3 * pt.scale);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(lastBrushPt.x, lastBrushPt.y);
-    ctx.lineTo(pt.x, pt.y);
-    ctx.stroke();
-    ctx.restore();
+    redrawPendingLassoOverlay(lassoPoints, state.brushMode === "lasso-remove");
     lastBrushPt = pt;
     return;
   }
@@ -1453,16 +1505,60 @@ function endBrushStroke() {
     const isRemove = state.brushMode === "lasso-remove";
     const pts = lassoPoints;
     lassoPoints = [];
-    if (lassoSnapshot) {
-      brushCanvas.getContext("2d").putImageData(lassoSnapshot, 0, 0);
+
+    if (pts.length >= 3) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (maxX - minX >= 15 && maxY - minY >= 15) {
+        pendingLassoStrokes.push({ points: pts, isRemove });
+      }
+    }
+    redrawPendingLassoOverlay();
+    if (pendingLassoStrokes.length === 0) {
       lassoSnapshot = null;
     }
-    applyAiLassoSelection(pts, isRemove);
+    updateButtons();
     return;
   }
 
   commitBrushChanges();
 }
+
+clearLassoBtn.addEventListener("click", () => {
+  if (lassoSnapshot) {
+    brushCanvas.getContext("2d").putImageData(lassoSnapshot, 0, 0);
+  }
+  pendingLassoStrokes = [];
+  lassoSnapshot = null;
+  lassoPoints = [];
+  updateButtons();
+});
+
+applyLassoBtn.addEventListener("click", async () => {
+  const active = state.items[state.activeIndex];
+  if (!active || pendingLassoStrokes.length === 0 || state.isProcessing) return;
+
+  const strokesToApply = pendingLassoStrokes;
+  pendingLassoStrokes = [];
+
+  if (lassoSnapshot) {
+    brushCanvas.getContext("2d").putImageData(lassoSnapshot, 0, 0);
+    if (!active.undoStack) active.undoStack = [];
+    active.undoStack.push(lassoSnapshot);
+    if (active.undoStack.length > 20) active.undoStack.shift();
+    lassoSnapshot = null;
+  }
+  updateButtons();
+
+  for (const stroke of strokesToApply) {
+    await applyAiLassoSelection(stroke.points, stroke.isRemove);
+  }
+});
 
 function updateBrushCursor(clientX, clientY) {
   if (
