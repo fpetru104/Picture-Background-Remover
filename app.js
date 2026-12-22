@@ -123,11 +123,16 @@ const I18N = {
     errOpenRouter: "OpenRouter API error ({status}): {detail}",
     outSuffix: "-no-bg.png",
     zipFilename: "results-no-bg.zip",
+    preSelectBtn: "🎯 Pre-select Area",
+    preSelectTitle: "Circle objects before running AI to isolate only what you want",
+    clearPreSelectBtn: "✕ Clear Area",
     brushToggleBtn: "🖌️ Edit Mask",
     brushKeepBtn: "+ Keep (Restore)",
     brushEraseBtn: "− Erase (Remove)",
-    brushLassoBtn: "⭕ Lasso (AI Add)",
+    brushLassoBtn: "⭕+ Lasso (AI Add)",
     brushLassoTitle: "Circle a missing object and let AI detect its edges",
+    brushLassoRemoveBtn: "⭕− Lasso (AI Remove)",
+    brushLassoRemoveTitle: "Circle an unwanted object and let AI remove it cleanly",
     lassoProcessing: "AI is detecting edges of circled object...",
     brushSizeLabel: "Size:",
     brushSizeTitle: "Brush size (shortcuts: [ and ])",
@@ -230,11 +235,16 @@ const I18N = {
     errOpenRouter: "OpenRouter API chyba ({status}): {detail}",
     outSuffix: "-bez-pozadi.png",
     zipFilename: "vysledky-bez-pozadi.zip",
+    preSelectBtn: "🎯 Předvybrat oblast",
+    preSelectTitle: "Před spuštěním AI obkroužejte oblasti/osoby, které chcete odseparovat",
+    clearPreSelectBtn: "✕ Zrušit výběr",
     brushToggleBtn: "🖌️ Upravit štětcem",
     brushKeepBtn: "+ Přidat (Obnovit)",
     brushEraseBtn: "− Odebrat (Smazat)",
-    brushLassoBtn: "⭕ Obkroužit (AI)",
+    brushLassoBtn: "⭕+ Obkroužit (AI přidat)",
     brushLassoTitle: "Obkroužejte chybějící objekt a AI sama rozpozná jeho hrany",
+    brushLassoRemoveBtn: "⭕− Obkroužit (AI odebrat)",
+    brushLassoRemoveTitle: "Obkroužejte nechtěný objekt a AI ho čistě odstraní",
     lassoProcessing: "AI rozpoznává hrany obkrouženého objektu...",
     brushSizeLabel: "Velikost:",
     brushSizeTitle: "Velikost štětce (zkratky: [ a ] nebo klávesy vedle P)",
@@ -270,6 +280,7 @@ const state = {
   panY: 0,
   panMode: false,
   eyedropperActive: false,
+  preSelectActive: false,
   brushActive: false,
   brushMode: "keep", // "keep" | "erase"
   brushSize: 35,
@@ -342,10 +353,14 @@ const customColorPicker = document.getElementById("customColorPicker");
 const customColorHex = document.getElementById("customColorHex");
 
 const toggleBrushBtn = document.getElementById("toggleBrushBtn");
+const preSelectBtn = document.getElementById("preSelectBtn");
+const clearPreSelectBtn = document.getElementById("clearPreSelectBtn");
+const preSelectCanvas = document.getElementById("preSelectCanvas");
 const brushToolbar = document.getElementById("brushToolbar");
 const brushKeepBtn = document.getElementById("brushKeepBtn");
 const brushEraseBtn = document.getElementById("brushEraseBtn");
 const brushLassoBtn = document.getElementById("brushLassoBtn");
+const brushLassoRemoveBtn = document.getElementById("brushLassoRemoveBtn");
 const brushSizeRange = document.getElementById("brushSizeRange");
 const brushSizeVal = document.getElementById("brushSizeVal");
 const smartBrushCheck = document.getElementById("smartBrushCheck");
@@ -600,6 +615,9 @@ function updateButtons() {
   downloadZipBtn.disabled = doneItems.length === 0 || state.isProcessing;
   downloadSingleBtn.disabled = !canEdit;
   toggleBrushBtn.disabled = !canEdit;
+  preSelectBtn.disabled = !hasActive;
+  preSelectBtn.classList.toggle("active", state.preSelectActive);
+  clearPreSelectBtn.classList.toggle("hidden", !(active && active.preSelectPolygons?.length > 0));
   invertColorsBtn.disabled = !hasActive;
   grayscaleBtn.disabled = !hasActive;
   flipHBtn.disabled = !hasActive;
@@ -652,6 +670,7 @@ function renderQueue() {
 
     li.addEventListener("click", () => {
       if (state.brushActive) exitBrushMode();
+      if (state.preSelectActive) exitPreSelectMode();
       state.activeIndex = idx;
       renderQueue();
       renderPreview();
@@ -715,8 +734,9 @@ function applyTransform() {
   if (state.panMode) {
     compareContainer.style.cursor = "grab";
     brushCanvas.style.cursor = "grab";
-  } else if (state.eyedropperActive) {
+  } else if (state.eyedropperActive || state.preSelectActive) {
     compareContainer.style.cursor = "crosshair";
+    preSelectCanvas.style.cursor = "crosshair";
   } else if (state.brushActive) {
     compareContainer.style.cursor = "crosshair";
     brushCanvas.style.cursor = "crosshair";
@@ -841,7 +861,7 @@ compareContainer.addEventListener("mousedown", async (e) => {
     applyTransform();
     return;
   }
-  if (e.button !== 0 || state.panMode || spaceHeld || state.brushActive) return;
+  if (e.button !== 0 || state.panMode || spaceHeld || state.brushActive || state.preSelectActive) return;
   draggingSlider = true;
   updateSliderFromEvent(e.clientX);
 });
@@ -902,6 +922,7 @@ let lassoSnapshot = null;
 async function enterBrushMode() {
   const active = state.items[state.activeIndex];
   if (!active || active.status !== "done" || !active.resultBlob) return;
+  if (state.preSelectActive) exitPreSelectMode();
 
   state.brushActive = true;
   brushToolbar.classList.remove("hidden");
@@ -1156,7 +1177,7 @@ function startBrushStroke(clientX, clientY) {
   const pt = getCanvasPoint(clientX, clientY);
   lastBrushPt = pt;
 
-  if (state.brushMode === "lasso") {
+  if (state.brushMode === "lasso" || state.brushMode === "lasso-remove") {
     lassoSnapshot = snap;
     lassoPoints = [pt];
     return;
@@ -1169,11 +1190,11 @@ function moveBrushStroke(clientX, clientY) {
   if (!isDrawingBrush || !state.brushActive || !lastBrushPt) return;
   const pt = getCanvasPoint(clientX, clientY);
 
-  if (state.brushMode === "lasso") {
+  if (state.brushMode === "lasso" || state.brushMode === "lasso-remove") {
     lassoPoints.push(pt);
     const ctx = brushCanvas.getContext("2d");
     ctx.save();
-    ctx.strokeStyle = "#3b82f6";
+    ctx.strokeStyle = state.brushMode === "lasso-remove" ? "#f97316" : "#3b82f6";
     ctx.lineWidth = Math.max(2, 3 * pt.scale);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -1190,7 +1211,7 @@ function moveBrushStroke(clientX, clientY) {
   lastBrushPt = pt;
 }
 
-async function applyAiLassoSelection(points) {
+async function applyAiLassoSelection(points, isRemove = false) {
   const active = state.items[state.activeIndex];
   if (!active || !brushOriginalCanvas || points.length < 3) return;
 
@@ -1402,7 +1423,9 @@ async function applyAiLassoSelection(points) {
       const a = maskOut[i];
       if (a === 0) continue;
       const idx = i * 4;
-      if (a > dstData[idx + 3]) {
+      if (isRemove) {
+        dstData[idx + 3] = Math.max(0, dstData[idx + 3] - a);
+      } else if (a > dstData[idx + 3]) {
         dstData[idx] = origData[idx];
         dstData[idx + 1] = origData[idx + 1];
         dstData[idx + 2] = origData[idx + 2];
@@ -1426,14 +1449,15 @@ function endBrushStroke() {
   isDrawingBrush = false;
   lastBrushPt = null;
 
-  if (state.brushMode === "lasso") {
+  if (state.brushMode === "lasso" || state.brushMode === "lasso-remove") {
+    const isRemove = state.brushMode === "lasso-remove";
     const pts = lassoPoints;
     lassoPoints = [];
     if (lassoSnapshot) {
       brushCanvas.getContext("2d").putImageData(lassoSnapshot, 0, 0);
       lassoSnapshot = null;
     }
-    applyAiLassoSelection(pts);
+    applyAiLassoSelection(pts, isRemove);
     return;
   }
 
@@ -1441,7 +1465,14 @@ function endBrushStroke() {
 }
 
 function updateBrushCursor(clientX, clientY) {
-  if (!state.brushActive || state.panMode || spaceHeld || isPanning || state.brushMode === "lasso") {
+  if (
+    !state.brushActive ||
+    state.panMode ||
+    spaceHeld ||
+    isPanning ||
+    state.brushMode === "lasso" ||
+    state.brushMode === "lasso-remove"
+  ) {
     brushCursor.classList.add("hidden");
     return;
   }
@@ -1492,6 +1523,7 @@ brushKeepBtn.addEventListener("click", () => {
   brushKeepBtn.classList.add("active");
   brushEraseBtn.classList.remove("active");
   brushLassoBtn.classList.remove("active");
+  brushLassoRemoveBtn.classList.remove("active");
   if (state.brushActive) ghostOriginal.classList.remove("hidden");
 });
 
@@ -1500,6 +1532,7 @@ brushEraseBtn.addEventListener("click", () => {
   brushEraseBtn.classList.add("active");
   brushKeepBtn.classList.remove("active");
   brushLassoBtn.classList.remove("active");
+  brushLassoRemoveBtn.classList.remove("active");
   ghostOriginal.classList.add("hidden");
 });
 
@@ -1508,8 +1541,135 @@ brushLassoBtn.addEventListener("click", () => {
   brushLassoBtn.classList.add("active");
   brushKeepBtn.classList.remove("active");
   brushEraseBtn.classList.remove("active");
+  brushLassoRemoveBtn.classList.remove("active");
   brushCursor.classList.add("hidden");
   if (state.brushActive) ghostOriginal.classList.remove("hidden");
+});
+
+brushLassoRemoveBtn.addEventListener("click", () => {
+  state.brushMode = "lasso-remove";
+  brushLassoRemoveBtn.classList.add("active");
+  brushKeepBtn.classList.remove("active");
+  brushEraseBtn.classList.remove("active");
+  brushLassoBtn.classList.remove("active");
+  brushCursor.classList.add("hidden");
+  ghostOriginal.classList.add("hidden");
+});
+
+// Pre-Selection Lasso (before running AI)
+let isPreSelecting = false;
+let currentPreSelectPts = [];
+
+function drawPreSelectPolygons() {
+  const active = state.items[state.activeIndex];
+  const ctx = preSelectCanvas.getContext("2d");
+  ctx.clearRect(0, 0, preSelectCanvas.width, preSelectCanvas.height);
+  if (!active || !active.preSelectPolygons?.length) return;
+
+  const scale = preSelectCanvas.width / Math.max(1, preSelectCanvas.getBoundingClientRect().width);
+  ctx.save();
+  ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
+  ctx.strokeStyle = "#3b82f6";
+  ctx.lineWidth = Math.max(2, 3 * scale);
+  ctx.lineJoin = "round";
+  for (const poly of active.preSelectPolygons) {
+    if (poly.length < 2) continue;
+    ctx.beginPath();
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+async function enterPreSelectMode() {
+  const active = state.items[state.activeIndex];
+  if (!active) return;
+  if (state.brushActive) exitBrushMode();
+
+  state.preSelectActive = true;
+  const bmp = await createImageBitmap(active.file);
+  preSelectCanvas.width = bmp.width;
+  preSelectCanvas.height = bmp.height;
+  bmp.close();
+
+  preSelectCanvas.classList.remove("hidden");
+  drawPreSelectPolygons();
+  applyTransform();
+  updateButtons();
+}
+
+function exitPreSelectMode() {
+  state.preSelectActive = false;
+  isPreSelecting = false;
+  currentPreSelectPts = [];
+  preSelectCanvas.classList.add("hidden");
+  applyTransform();
+  updateButtons();
+}
+
+preSelectBtn.addEventListener("click", () => {
+  if (state.preSelectActive) exitPreSelectMode();
+  else enterPreSelectMode();
+});
+
+clearPreSelectBtn.addEventListener("click", () => {
+  const active = state.items[state.activeIndex];
+  if (!active) return;
+  active.preSelectPolygons = [];
+  drawPreSelectPolygons();
+  updateButtons();
+});
+
+function getPreSelectPoint(clientX, clientY) {
+  const rect = preSelectCanvas.getBoundingClientRect();
+  return {
+    x: ((clientX - rect.left) / rect.width) * preSelectCanvas.width,
+    y: ((clientY - rect.top) / rect.height) * preSelectCanvas.height,
+  };
+}
+
+preSelectCanvas.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || state.panMode || spaceHeld || !state.preSelectActive) return;
+  isPreSelecting = true;
+  currentPreSelectPts = [getPreSelectPoint(e.clientX, e.clientY)];
+});
+
+window.addEventListener("mousemove", (e) => {
+  if (!isPreSelecting || !state.preSelectActive) return;
+  const pt = getPreSelectPoint(e.clientX, e.clientY);
+  currentPreSelectPts.push(pt);
+  drawPreSelectPolygons();
+  const ctx = preSelectCanvas.getContext("2d");
+  const scale = preSelectCanvas.width / Math.max(1, preSelectCanvas.getBoundingClientRect().width);
+  ctx.save();
+  ctx.strokeStyle = "#60a5fa";
+  ctx.lineWidth = Math.max(2, 3 * scale);
+  ctx.beginPath();
+  ctx.moveTo(currentPreSelectPts[0].x, currentPreSelectPts[0].y);
+  for (let i = 1; i < currentPreSelectPts.length; i++) {
+    ctx.lineTo(currentPreSelectPts[i].x, currentPreSelectPts[i].y);
+  }
+  ctx.stroke();
+  ctx.restore();
+});
+
+window.addEventListener("mouseup", () => {
+  if (!isPreSelecting) return;
+  isPreSelecting = false;
+  const active = state.items[state.activeIndex];
+  if (active && currentPreSelectPts.length >= 3) {
+    if (!active.preSelectPolygons) active.preSelectPolygons = [];
+    active.preSelectPolygons.push(currentPreSelectPts);
+    // Reset status to pending so user can re-run AI on the new selection
+    if (active.status === "done") active.status = "pending";
+  }
+  currentPreSelectPts = [];
+  drawPreSelectPolygons();
+  renderQueue();
+  updateButtons();
 });
 
 function setBrushSize(nextSize) {
@@ -2016,8 +2176,72 @@ async function processOpenRouterBrowser(
   return outBlob;
 }
 
+async function runWithPreSelection(item, processFn) {
+  const polys = item.preSelectPolygons;
+  if (!polys || polys.length === 0) {
+    return processFn(item.file);
+  }
+
+  const origBmp = await createImageBitmap(item.file);
+  const fullW = origBmp.width;
+  const fullH = origBmp.height;
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const poly of polys) {
+    for (const p of poly) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+
+  const rawW = Math.max(1, maxX - minX);
+  const rawH = Math.max(1, maxY - minY);
+  const padX = Math.max(40, Math.round(rawW * 0.25));
+  const padY = Math.max(40, Math.round(rawH * 0.25));
+  const bx = Math.max(0, Math.floor(minX - padX));
+  const by = Math.max(0, Math.floor(minY - padY));
+  const bx2 = Math.min(fullW, Math.ceil(maxX + padX));
+  const by2 = Math.min(fullH, Math.ceil(maxY + padY));
+  const bw = bx2 - bx;
+  const bh = by2 - by;
+
+  const cropCanvas = document.createElement("canvas");
+  cropCanvas.width = bw;
+  cropCanvas.height = bh;
+  cropCanvas.getContext("2d").drawImage(origBmp, bx, by, bw, bh, 0, 0, bw, bh);
+  origBmp.close();
+
+  const cropBlob = await new Promise((res) => cropCanvas.toBlob(res, "image/png"));
+  const cropFile = new File([cropBlob], item.name, { type: "image/png" });
+  const processedCropBlob = await processFn(cropFile);
+
+  const cutBmp = await createImageBitmap(processedCropBlob);
+  const fullCanvas = document.createElement("canvas");
+  fullCanvas.width = fullW;
+  fullCanvas.height = fullH;
+  const fCtx = fullCanvas.getContext("2d");
+
+  fCtx.save();
+  fCtx.beginPath();
+  for (const poly of polys) {
+    if (poly.length < 3) continue;
+    fCtx.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) fCtx.lineTo(poly[i].x, poly[i].y);
+    fCtx.closePath();
+  }
+  fCtx.clip();
+  fCtx.drawImage(cutBmp, 0, 0, cutBmp.width, cutBmp.height, bx, by, bw, bh);
+  fCtx.restore();
+  cutBmp.close();
+
+  return new Promise((res) => fullCanvas.toBlob(res, "image/png"));
+}
+
 processAllBtn.addEventListener("click", async () => {
   if (state.isProcessing || state.items.length === 0) return;
+  if (state.preSelectActive) exitPreSelectMode();
   state.isProcessing = true;
   updateButtons();
 
@@ -2047,22 +2271,28 @@ processAllBtn.addEventListener("click", async () => {
     try {
       let outBlob;
       if (mode === "local") {
-        outBlob = await processLocalBrowser(item.file, model, prefix);
+        outBlob = await runWithPreSelection(item, (f) =>
+          processLocalBrowser(f, model, prefix)
+        );
       } else if (mode === "colorkey") {
-        outBlob = await processColorKeyBrowser(
-          item.file,
-          colorKeyPicker.value,
-          colorToleranceRange.value,
-          colorFeatherRange.value
+        outBlob = await runWithPreSelection(item, (f) =>
+          processColorKeyBrowser(
+            f,
+            colorKeyPicker.value,
+            colorToleranceRange.value,
+            colorFeatherRange.value
+          )
         );
       } else {
-        outBlob = await processOpenRouterBrowser(
-          item.file,
-          model,
-          prompt,
-          apiKey,
-          autoTransparent,
-          prefix
+        outBlob = await runWithPreSelection(item, (f) =>
+          processOpenRouterBrowser(
+            f,
+            model,
+            prompt,
+            apiKey,
+            autoTransparent,
+            prefix
+          )
         );
       }
 

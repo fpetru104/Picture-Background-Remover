@@ -250,6 +250,12 @@
               <button type="button" id="zoomInBtn" class="btn btn-ghost btn-sm" title="Zoom in" data-i18n-title="zoomInTitle">+</button>
               <button type="button" id="panModeBtn" class="btn btn-ghost btn-sm" title="Pan image (or right-click drag / Space+drag)" data-i18n-title="panModeTitle">✋</button>
             </div>
+            <button type="button" id="preSelectBtn" class="btn btn-ghost btn-sm" disabled title="Circle objects before running AI to isolate only what you want" data-i18n="preSelectBtn" data-i18n-title="preSelectTitle">
+              🎯 Pre-select Area
+            </button>
+            <button type="button" id="clearPreSelectBtn" class="btn btn-ghost btn-sm hidden" title="Clear pre-selection" data-i18n="clearPreSelectBtn">
+              ✕ Clear Area
+            </button>
             <button type="button" id="toggleBrushBtn" class="btn btn-ghost btn-sm" disabled data-i18n="brushToggleBtn">
               🖌️ Edit Mask
             </button>
@@ -269,7 +275,10 @@
               − Erase (Remove)
             </button>
             <button type="button" id="brushLassoBtn" class="bg-btn" title="Circle a missing object and let AI detect its edges" data-i18n="brushLassoBtn" data-i18n-title="brushLassoTitle">
-              ⭕ Lasso (AI Add)
+              ⭕+ Lasso (AI Add)
+            </button>
+            <button type="button" id="brushLassoRemoveBtn" class="bg-btn" title="Circle an unwanted object and let AI remove it cleanly" data-i18n="brushLassoRemoveBtn" data-i18n-title="brushLassoRemoveTitle">
+              ⭕− Lasso (AI Remove)
             </button>
           </div>
           <label class="brush-size-label" title="Brush size (shortcuts: [ and ])" data-i18n-title="brushSizeTitle">
@@ -314,6 +323,9 @@
 
             <!-- Interactive Brush Canvas (visible in Edit Mask mode) -->
             <canvas id="brushCanvas" class="brush-canvas hidden"></canvas>
+
+            <!-- Pre-Selection Lasso Canvas (visible in Pre-select mode) -->
+            <canvas id="preSelectCanvas" class="brush-canvas hidden"></canvas>
 
             <!-- Before (Original) layer clipped from the right -->
             <div class="compare-layer before-layer" id="beforeLayer">
