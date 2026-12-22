@@ -151,6 +151,8 @@ const I18N = {
     brushDoneBtn: "✓ Done",
     invertBtn: "🌓 Invert",
     invertTitle: "Invert colors (negative, e.g. white logo to black)",
+    noGhostLabel: "🧱 Solid Mask",
+    noGhostTitle: "Eliminates semi-transparent ghosting on solid objects across all models",
     grayscaleBtn: "⚫ Grayscale",
     grayscaleTitle: "Convert to grayscale",
     flipHBtn: "↔️ Flip",
@@ -265,6 +267,8 @@ const I18N = {
     brushDoneBtn: "✓ Hotovo",
     invertBtn: "🌓 Negativ",
     invertTitle: "Invertovat barvy (např. z bílého loga černé)",
+    noGhostLabel: "🧱 Pevná maska",
+    noGhostTitle: "Zakáže poloprůhledné duchy na okrajích a objektech napříč všemi modely",
     grayscaleBtn: "⚫ Černobíle",
     grayscaleTitle: "Převést na stupně šedi",
     flipHBtn: "↔️ Zrcadlit",
@@ -383,6 +387,7 @@ const zoomOutBtn = document.getElementById("zoomOutBtn");
 const zoomResetBtn = document.getElementById("zoomResetBtn");
 const zoomInBtn = document.getElementById("zoomInBtn");
 const panModeBtn = document.getElementById("panModeBtn");
+const noGhostCheck = document.getElementById("noGhostCheck");
 const invertColorsBtn = document.getElementById("invertColorsBtn");
 const grayscaleBtn = document.getElementById("grayscaleBtn");
 const flipHBtn = document.getElementById("flipHBtn");
@@ -1477,11 +1482,14 @@ async function applyAiLassoSelection(points, isRemove = false) {
       const idx = i * 4;
       if (isRemove) {
         dstData[idx + 3] = Math.max(0, dstData[idx + 3] - a);
-      } else if (a > dstData[idx + 3]) {
-        dstData[idx] = origData[idx];
-        dstData[idx + 1] = origData[idx + 1];
-        dstData[idx + 2] = origData[idx + 2];
-        dstData[idx + 3] = a;
+      } else {
+        const finalA = noGhostCheck?.checked ? (a >= 95 ? 255 : a <= 35 ? 0 : Math.round(((a - 35) / 60) * 255)) : a;
+        if (finalA > dstData[idx + 3]) {
+          dstData[idx] = origData[idx];
+          dstData[idx + 1] = origData[idx + 1];
+          dstData[idx + 2] = origData[idx + 2];
+          dstData[idx + 3] = finalA;
+        }
       }
     }
 
@@ -1939,6 +1947,37 @@ function extractDataUriFromChat(data) {
   return null;
 }
 
+async function hardenAlphaMask(blob) {
+  if (!noGhostCheck?.checked) return blob;
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = imgData.data;
+  // Eliminate semi-transparent ghosting while keeping a narrow anti-aliased edge
+  const low = 45;
+  const high = 105;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3];
+    if (a <= low) {
+      d[i + 3] = 0;
+    } else if (a >= high) {
+      d[i + 3] = 255;
+    } else {
+      const tNorm = (a - low) / (high - low);
+      d[i + 3] = Math.round(tNorm * tNorm * (3 - 2 * tNorm) * 255);
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const rawBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return hardenAlphaMask(rawBlob);
+}
+
 async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
   const bmp = await createImageBitmap(file);
   const canvas = document.createElement("canvas");
@@ -1988,7 +2027,8 @@ async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
   }
 
   ctx.putImageData(imgData, 0, 0);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  const rawBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return hardenAlphaMask(rawBlob);
 }
 
 async function filterSharpSubjects(origFile, cutoutBlob, thresholdPct) {
@@ -2157,7 +2197,7 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
     processingText.textContent = `${statusPrefix} • ${t("filteringSharp")}`;
     blob = await filterSharpSubjects(file, blob, sharpThresholdRange.value);
   }
-  return blob;
+  return hardenAlphaMask(blob);
 }
 
 async function applyMaskToOriginal(origFile, maskBlob) {
@@ -2269,7 +2309,7 @@ async function processOpenRouterBrowser(
     outBlob = await applyMaskToOriginal(file, maskBlob);
   }
 
-  return outBlob;
+  return hardenAlphaMask(outBlob);
 }
 
 async function runWithPreSelection(item, processFn) {
