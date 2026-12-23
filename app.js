@@ -1,15 +1,6 @@
 let _removeBackgroundFn = null;
 let _JSZipClass = null;
 
-function importWithTimeout(url, ms = 15000) {
-  return Promise.race([
-    import(url),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`Timeout loading ${url}`)), ms)
-    ),
-  ]);
-}
-
 async function getRemoveBackgroundFn() {
   if (_removeBackgroundFn) return _removeBackgroundFn;
   const urls = [
@@ -19,7 +10,7 @@ async function getRemoveBackgroundFn() {
   let lastErr = null;
   for (const url of urls) {
     try {
-      const mod = await importWithTimeout(url, 15000);
+      const mod = await import(url);
       if (mod && typeof mod.removeBackground === "function") {
         _removeBackgroundFn = mod.removeBackground;
         return _removeBackgroundFn;
@@ -41,7 +32,7 @@ async function getJSZip() {
   ];
   for (const url of urls) {
     try {
-      const mod = await importWithTimeout(url, 15000);
+      const mod = await import(url);
       _JSZipClass = mod.default || mod;
       if (_JSZipClass) return _JSZipClass;
     } catch {}
@@ -160,8 +151,6 @@ const I18N = {
     brushDoneBtn: "✓ Done",
     invertBtn: "🌓 Invert",
     invertTitle: "Invert colors (negative, e.g. white logo to black)",
-    noGhostLabel: "🧱 Solid Mask",
-    noGhostTitle: "Eliminates semi-transparent ghosting on solid objects across all models",
     grayscaleBtn: "⚫ Grayscale",
     grayscaleTitle: "Convert to grayscale",
     flipHBtn: "↔️ Flip",
@@ -276,8 +265,6 @@ const I18N = {
     brushDoneBtn: "✓ Hotovo",
     invertBtn: "🌓 Negativ",
     invertTitle: "Invertovat barvy (např. z bílého loga černé)",
-    noGhostLabel: "🧱 Pevná maska",
-    noGhostTitle: "Zakáže poloprůhledné duchy na okrajích a objektech napříč všemi modely",
     grayscaleBtn: "⚫ Černobíle",
     grayscaleTitle: "Převést na stupně šedi",
     flipHBtn: "↔️ Zrcadlit",
@@ -396,7 +383,6 @@ const zoomOutBtn = document.getElementById("zoomOutBtn");
 const zoomResetBtn = document.getElementById("zoomResetBtn");
 const zoomInBtn = document.getElementById("zoomInBtn");
 const panModeBtn = document.getElementById("panModeBtn");
-const noGhostCheck = document.getElementById("noGhostCheck");
 const invertColorsBtn = document.getElementById("invertColorsBtn");
 const grayscaleBtn = document.getElementById("grayscaleBtn");
 const flipHBtn = document.getElementById("flipHBtn");
@@ -1327,8 +1313,6 @@ async function applyAiLassoSelection(points, isRemove = false) {
     const aiBlob = await removeBackground(cropBlob, {
       publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
       model: localModelSelect.value || "isnet_quint8",
-      device: "cpu",
-      proxyToWorker: false,
       output: { format: "image/png" },
     });
 
@@ -1493,14 +1477,11 @@ async function applyAiLassoSelection(points, isRemove = false) {
       const idx = i * 4;
       if (isRemove) {
         dstData[idx + 3] = Math.max(0, dstData[idx + 3] - a);
-      } else {
-        const finalA = noGhostCheck?.checked ? (a >= 65 ? 255 : a <= 20 ? 0 : Math.round(((a - 20) / 45) * 255)) : a;
-        if (finalA > dstData[idx + 3]) {
-          dstData[idx] = origData[idx];
-          dstData[idx + 1] = origData[idx + 1];
-          dstData[idx + 2] = origData[idx + 2];
-          dstData[idx + 3] = finalA;
-        }
+      } else if (a > dstData[idx + 3]) {
+        dstData[idx] = origData[idx];
+        dstData[idx + 1] = origData[idx + 1];
+        dstData[idx + 2] = origData[idx + 2];
+        dstData[idx + 3] = a;
       }
     }
 
@@ -1891,29 +1872,6 @@ async function transformActiveImage(mode) {
   updateButtons();
 }
 
-noGhostCheck.addEventListener("change", async () => {
-  if (!noGhostCheck.checked) return;
-  const active = state.items[state.activeIndex];
-  if (!active || active.status !== "done" || !active.resultBlob || state.isProcessing) return;
-
-  const hardened = await hardenAlphaMask(active.resultBlob);
-  if (active.resultUrl) URL.revokeObjectURL(active.resultUrl);
-  active.resultBlob = hardened;
-  active.resultUrl = URL.createObjectURL(hardened);
-  if (state.brushActive) {
-    const bmp = await createImageBitmap(hardened);
-    const ctx = brushCanvas.getContext("2d");
-    if (!active.undoStack) active.undoStack = [];
-    active.undoStack.push(ctx.getImageData(0, 0, brushCanvas.width, brushCanvas.height));
-    ctx.clearRect(0, 0, brushCanvas.width, brushCanvas.height);
-    ctx.drawImage(bmp, 0, 0);
-    bmp.close();
-  }
-  renderQueue();
-  renderPreview();
-  updateButtons();
-});
-
 invertColorsBtn.addEventListener("click", () => transformActiveImage("invert"));
 grayscaleBtn.addEventListener("click", () => transformActiveImage("grayscale"));
 flipHBtn.addEventListener("click", () => transformActiveImage("flipH"));
@@ -1981,36 +1939,6 @@ function extractDataUriFromChat(data) {
   return null;
 }
 
-async function hardenAlphaMask(blob) {
-  if (!noGhostCheck?.checked) return blob;
-  const bmp = await createImageBitmap(blob);
-  const canvas = document.createElement("canvas");
-  canvas.width = bmp.width;
-  canvas.height = bmp.height;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(bmp, 0, 0);
-  bmp.close();
-
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = imgData.data;
-  // Eliminate semi-transparent ghosting while keeping a narrow anti-aliased edge
-  const low = 20;
-  const high = 65;
-  for (let i = 0; i < d.length; i += 4) {
-    const a = d[i + 3];
-    if (a <= low) {
-      d[i + 3] = 0;
-    } else if (a >= high) {
-      d[i + 3] = 255;
-    } else {
-      const tNorm = (a - low) / (high - low);
-      d[i + 3] = Math.round(tNorm * tNorm * (3 - 2 * tNorm) * 255);
-    }
-  }
-  ctx.putImageData(imgData, 0, 0);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-}
-
 async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
   const bmp = await createImageBitmap(file);
   const canvas = document.createElement("canvas");
@@ -2060,8 +1988,7 @@ async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
   }
 
   ctx.putImageData(imgData, 0, 0);
-  const rawBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-  return hardenAlphaMask(rawBlob);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
 async function filterSharpSubjects(origFile, cutoutBlob, thresholdPct) {
@@ -2217,8 +2144,6 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
   let blob = await removeBackground(file, {
     publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
     model: modelName,
-    device: "cpu",
-    proxyToWorker: false,
     output: { format: "image/png" },
     progress: (key, current, total) => {
       if (total > 0) {
@@ -2232,7 +2157,7 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
     processingText.textContent = `${statusPrefix} • ${t("filteringSharp")}`;
     blob = await filterSharpSubjects(file, blob, sharpThresholdRange.value);
   }
-  return hardenAlphaMask(blob);
+  return blob;
 }
 
 async function applyMaskToOriginal(origFile, maskBlob) {
@@ -2344,7 +2269,7 @@ async function processOpenRouterBrowser(
     outBlob = await applyMaskToOriginal(file, maskBlob);
   }
 
-  return hardenAlphaMask(outBlob);
+  return outBlob;
 }
 
 async function runWithPreSelection(item, processFn) {
