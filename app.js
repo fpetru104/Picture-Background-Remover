@@ -1,6 +1,15 @@
 let _removeBackgroundFn = null;
 let _JSZipClass = null;
 
+function importWithTimeout(url, ms = 15000) {
+  return Promise.race([
+    import(url),
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Timeout loading ${url}`)), ms)
+    ),
+  ]);
+}
+
 async function getRemoveBackgroundFn() {
   if (_removeBackgroundFn) return _removeBackgroundFn;
   const urls = [
@@ -10,7 +19,7 @@ async function getRemoveBackgroundFn() {
   let lastErr = null;
   for (const url of urls) {
     try {
-      const mod = await import(url);
+      const mod = await importWithTimeout(url, 15000);
       if (mod && typeof mod.removeBackground === "function") {
         _removeBackgroundFn = mod.removeBackground;
         return _removeBackgroundFn;
@@ -32,7 +41,7 @@ async function getJSZip() {
   ];
   for (const url of urls) {
     try {
-      const mod = await import(url);
+      const mod = await importWithTimeout(url, 15000);
       _JSZipClass = mod.default || mod;
       if (_JSZipClass) return _JSZipClass;
     } catch {}
@@ -1318,6 +1327,8 @@ async function applyAiLassoSelection(points, isRemove = false) {
     const aiBlob = await removeBackground(cropBlob, {
       publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
       model: localModelSelect.value || "isnet_quint8",
+      device: "cpu",
+      proxyToWorker: false,
       output: { format: "image/png" },
     });
 
@@ -1997,8 +2008,7 @@ async function hardenAlphaMask(blob) {
     }
   }
   ctx.putImageData(imgData, 0, 0);
-  const rawBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-  return hardenAlphaMask(rawBlob);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
 async function processColorKeyBrowser(file, hexColor, tolerance, feather) {
@@ -2207,6 +2217,8 @@ async function processLocalBrowser(file, modelName, statusPrefix) {
   let blob = await removeBackground(file, {
     publicPath: "https://staticimgly.com/@imgly/background-removal-data/1.7.0/dist/",
     model: modelName,
+    device: "cpu",
+    proxyToWorker: false,
     output: { format: "image/png" },
     progress: (key, current, total) => {
       if (total > 0) {
